@@ -1,0 +1,57 @@
+[
+  {
+    "path": "C:\\Windows\\System32\\svchost.exe",
+    "resolvedPath": null,
+    "exists": true,
+    "size": 123456,
+    "modifiedAt": "2026-11-01T10:00:00.0000000Z",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "signatureStatus": "Valid",
+    "signer": "CN=Microsoft Windows, O=Microsoft Corporation",
+    "error": null
+  },
+  {
+    "path": "C:\\Program Files\\Google\\Chrome\\chrome.exe",
+    "resolvedPath": null,
+    "exists": true,
+    "size": 234567,
+    "modifiedAt": "2026-10-01T10:00:00.0000000Z",
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "signatureStatus": "Valid",
+    "signer": "CN=Google LLC",
+    "error": null
+  },
+  {
+    "path": "C:\\Users\\tblen\\AppData\\Local\\Temp\\update.exe",
+    "resolvedPath": null,
+    "exists": true,
+    "size": 345678,
+    "modifiedAt": "2026-12-01T10:00:00.0000000Z",
+    "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "signatureStatus": "NotSigned",
+    "signer": null,
+    "error": null
+  },
+  {
+    "path": "C:\\Users\\tblen\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\updater.lnk",
+    "resolvedPath": "C:\\Users\\tblen\\AppData\\Local\\Updater\\updater.exe",
+    "exists": true,
+    "size": 456789,
+    "modifiedAt": "2026-12-02T10:00:00.0000000Z",
+    "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "signatureStatus": "Valid",
+    "signer": "CN=Updater Inc",
+    "error": null
+  },
+  {
+    "path": "C:\\Windows\\System32\\cmd.exe",
+    "resolvedPath": null,
+    "exists": true,
+    "size": 567890,
+    "modifiedAt": "2026-09-01T10:00:00.0000000Z",
+    "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "signatureStatus": "Valid",
+    "signer": "CN=Microsoft Windows",
+    "error": null
+  }
+]

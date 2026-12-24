@@ -1,0 +1,861 @@
+openapi: 3.0.3
+info:
+  title: SysPulse API
+  version: 1.0.0
+  description: |
+    API del monitor local y del motor de diagnóstico de SysPulse.
+
+    Autenticación: `Authorization: Bearer <token>`. En loopback es opcional
+    salvo que `SYSPULSE_REQUIRE_LOCAL_AUTH=1`; fuera de loopback es obligatoria.
+    `SYSPULSE_API_TOKEN` protege `/api/metrics`, el kill y `/api/security/*`;
+    `SYSPULSE_KILL_TOKEN` es adicional y solo lo acepta el kill.
+
+    Errores JSON: `{ "ok": false, "error": "...", ...extras }`.
+servers:
+  - url: http://127.0.0.1:3000
+    description: Servidor local por defecto
+security:
+  - {}
+  - bearerAuth: []
+tags:
+  - name: Monitor
+  - name: Kill
+  - name: Security
+  - name: Reports
+  - name: Baselines
+paths:
+  /api/metrics:
+    get:
+      tags: [Monitor]
+      summary: Snapshot de CPU, memoria, discos y procesos
+      description: |
+        Solo acepta `GET`. Valida `Origin` antes de la autenticación y usa caché
+        TTL corta con single-flight. Si una fuente falla devuelve 200 con
+        `partial: true`; si fallan todas devuelve 503.
+      responses:
+        '200':
+          description: Snapshot completo o parcial
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsSnapshot'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/processes/{pid}/kill:
+    post:
+      tags: [Kill]
+      summary: Termina un proceso
+      description: |
+        Valida el PID, protege PIDs críticos y audita intento/resultado.
+        En acceso remoto requiere `{"confirm": true}` además del Bearer.
+        El token nunca se acepta en el body.
+      parameters:
+        - $ref: '#/components/parameters/Pid'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KillRequest'
+      responses:
+        '200':
+          description: Proceso terminado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KillResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/security/status:
+    get:
+      tags: [Security]
+      summary: Estado del job y último reporte
+      responses:
+        '200':
+          description: Estado actual
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/security/reports:
+    get:
+      tags: [Reports]
+      summary: Historial de reportes
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Lista de reportes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+  /api/security/reports/{id}/json:
+    get:
+      tags: [Reports]
+      summary: Reporte JSON
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
+        - $ref: '#/components/parameters/Download'
+      responses:
+        '200':
+          description: Reporte de diagnóstico
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanReportSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+  /api/security/reports/{id}/html:
+    get:
+      tags: [Reports]
+      summary: Reporte HTML autocontenido
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
+        - $ref: '#/components/parameters/Download'
+      responses:
+        '200':
+          description: HTML offline con CSP por hash
+          headers:
+            Content-Security-Policy:
+              schema:
+                type: string
+          content:
+            text/html:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+  /api/security/scan:
+    post:
+      tags: [Security]
+      summary: Inicia un escaneo en background
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScanRequest'
+      responses:
+        '202':
+          description: Job aceptado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StartScanResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/security/cancel:
+    post:
+      tags: [Security]
+      summary: Cancela el job activo
+      description: Pasa el job a `cancelling`; el lock se libera al quedar `cancelled`.
+      responses:
+        '200':
+          description: Cancelación solicitada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancelResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/security/baselines:
+    get:
+      tags: [Baselines]
+      summary: Lista baselines
+      responses:
+        '200':
+          description: Baselines disponibles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BaselinesResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+    post:
+      tags: [Baselines]
+      summary: Crea o actualiza un baseline
+      description: Ejecuta un scan y guarda su resultado como baseline.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BaselineRequest'
+      responses:
+        '202':
+          description: Job aceptado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StartScanResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/security/baselines/{name}:
+    get:
+      tags: [Baselines]
+      summary: Inspecciona un baseline
+      parameters:
+        - $ref: '#/components/parameters/BaselineName'
+      responses:
+        '200':
+          description: Baseline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BaselineResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: |
+        `Authorization: Bearer <token>`. En loopback puede omitirse salvo
+        `SYSPULSE_REQUIRE_LOCAL_AUTH=1`; en remoto es obligatorio.
+  parameters:
+    Pid:
+      name: pid
+      in: path
+      required: true
+      description: PID positivo del proceso
+      schema:
+        type: integer
+        minimum: 1
+    ReportId:
+      name: id
+      in: path
+      required: true
+      description: UUID del reporte
+      schema:
+        type: string
+        format: uuid
+    BaselineName:
+      name: name
+      in: path
+      required: true
+      description: Nombre de baseline
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Cantidad de reportes a listar
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Download:
+      name: download
+      in: query
+      required: false
+      description: Fuerza descarga con Content-Disposition
+      schema:
+        type: string
+        enum: ['1']
+  responses:
+    BadRequest:
+      description: Parámetros inválidos
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Unauthorized:
+      description: Credenciales ausentes o inválidas
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Forbidden:
+      description: Origin no permitido, confirmación faltante o PID protegido
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    NotFound:
+      description: Recurso inexistente
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    MethodNotAllowed:
+      description: Método no soportado para la ruta
+      headers:
+        Allow:
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Conflict:
+      description: Ya hay un job o lock activo, o el baseline ya existe
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    PayloadTooLarge:
+      description: Body mayor a 16 KB
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    InternalError:
+      description: Error interno
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Unavailable:
+      description: Dependencia no disponible (métricas o auditoría)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+  schemas:
+    ApiError:
+      type: object
+      required: [ok, error]
+      properties:
+        ok:
+          type: boolean
+          enum: [false]
+        error:
+          type: string
+      additionalProperties: true
+    MetricsIssue:
+      type: object
+      required: [source, message]
+      properties:
+        source:
+          type: string
+          enum: [cpu, memory, disks, processes]
+        message:
+          type: string
+    CpuMetrics:
+      type: object
+      required: [usage, cores]
+      properties:
+        usage:
+          type: number
+          minimum: 0
+          maximum: 100
+        cores:
+          type: array
+          items:
+            type: number
+            minimum: 0
+            maximum: 100
+    MemoryMetrics:
+      type: object
+      required: [total, used, free, usage]
+      properties:
+        total:
+          type: number
+        used:
+          type: number
+        free:
+          type: number
+        usage:
+          type: number
+          minimum: 0
+          maximum: 100
+    DiskMetrics:
+      type: object
+      required: [fs, size, used, usage]
+      properties:
+        fs:
+          type: string
+        size:
+          type: number
+        used:
+          type: number
+        usage:
+          type: number
+          minimum: 0
+          maximum: 100
+    ProcessInfo:
+      type: object
+      required: [pid, name, cpu, mem]
+      properties:
+        pid:
+          type: integer
+        name:
+          type: string
+        cpu:
+          type: number
+        mem:
+          type: number
+    MetricsSnapshot:
+      type: object
+      required: [timestamp, cpu, memory, disks, processes]
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        cpu:
+          $ref: '#/components/schemas/CpuMetrics'
+        memory:
+          $ref: '#/components/schemas/MemoryMetrics'
+        disks:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiskMetrics'
+        processes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProcessInfo'
+        partial:
+          type: boolean
+          description: Presente y true si falló al menos una fuente
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetricsIssue'
+    KillRequest:
+      type: object
+      properties:
+        confirm:
+          type: boolean
+          description: Obligatorio en true para acceso remoto
+    KillResponse:
+      type: object
+      required: [ok, pid, name]
+      properties:
+        ok:
+          type: boolean
+          enum: [true]
+        pid:
+          type: integer
+        name:
+          type: string
+    Elevation:
+      type: object
+      required: [requested, used, reason]
+      properties:
+        requested:
+          type: boolean
+        used:
+          type: boolean
+        reason:
+          type: string
+          nullable: true
+    CoverageEntry:
+      type: object
+      required: [module, status, details]
+      properties:
+        module:
+          type: string
+        status:
+          type: string
+          enum: [complete, partial, unavailable]
+        reason:
+          type: string
+          nullable: true
+        details:
+          type: array
+          items:
+            type: string
+    FindingSummary:
+      type: object
+      required: [id, module, severity, title]
+      properties:
+        id:
+          type: string
+        module:
+          type: string
+        severity:
+          type: string
+          enum: [info, baja, media, alta, critica]
+        title:
+          type: string
+        triggeredSignal:
+          type: string
+        verificationRecommendation:
+          type: string
+        evidence:
+          type: object
+          additionalProperties: true
+    SecurityJob:
+      type: object
+      required: [id, kind, profile, startedAt, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [scan, baseline]
+        profile:
+          type: string
+          enum: [quick, full]
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        status:
+          type: string
+          enum: [running, cancelling, completed, failed, cancelled]
+        error:
+          type: string
+          nullable: true
+        reportId:
+          type: string
+          nullable: true
+        baselineName:
+          type: string
+          nullable: true
+    ReportSummary:
+      type: object
+      required: [id, timestamp, profile, host, user, durationMs, findings, bySeverity, coverage, elevation, hasDiff]
+      properties:
+        id:
+          type: string
+          format: uuid
+        timestamp:
+          type: string
+          format: date-time
+        profile:
+          type: string
+          enum: [quick, full]
+        host:
+          type: string
+        user:
+          type: string
+        durationMs:
+          type: integer
+        findings:
+          type: integer
+        bySeverity:
+          type: object
+          additionalProperties:
+            type: integer
+        coverage:
+          type: array
+          items:
+            type: object
+            properties:
+              module:
+                type: string
+              status:
+                type: string
+        elevation:
+          $ref: '#/components/schemas/Elevation'
+        hasDiff:
+          type: boolean
+    StatusResponse:
+      type: object
+      required: [ok, running, job, lastReport]
+      properties:
+        ok:
+          type: boolean
+          enum: [true]
+        running:
+          type: boolean
+        job:
+          allOf:
+            - $ref: '#/components/schemas/SecurityJob'
+          nullable: true
+        lastReport:
+          allOf:
+            - $ref: '#/components/schemas/ReportSummary'
+          nullable: true
+    ReportsResponse:
+      type: object
+      required: [ok, reports]
+      properties:
+        ok:
+          type: boolean
+          enum: [true]
+        reports:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportSummary'
+    ScanReportSummary:
+      type: object
+      required: [schemaVersion, scanId, timestamp, host, profile, elevation, durationMs, coverage, findings, diff]
+      properties:
+        schemaVersion:
+          type: integer
+        scanId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        host:
+          type: object
+          additionalProperties: true
+        profile:
+          type: string
+          enum: [quick, full]
+        elevation:
+          $ref: '#/components/schemas/Elevation'
+        durationMs:
+          type: integer
+        coverage:
+          type: array
+          items:
+            $ref: '#/components/schemas/CoverageEntry'
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/FindingSummary'
+        diff:
+          type: object
+          nullable: true
+          additionalProperties: true
+    StartScanResponse:
+      type: object
+      required: [ok, scanId, status, kind, profile, startedAt]
+      properties:
+        ok:
+          type: boolean
+          enum: [true]
+        scanId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [running]
+        kind:
+          type: string
+          enum: [scan, baseline]
+        profile:
+          type: string
+          enum: [quick, full]
+        baseline:
+          type: string
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+    CancelResponse:
+      type: object
+      required: [ok, scanId, status]
+      properties:
+        ok:
+          type: boolean
+          enum: [true]
+        scanId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [cancelling]
+    ScanRequest:
+      type: object
+      properties:
+        profile:
+          type: string
+          enum: [quick, full]
+          default: full
+        baseline:
+          type: string
+        elevate:
+          type: boolean
+    BaselineRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+        profile:
+          type: string
+          enum: [quick, full]
+          default: full
+        overwrite:
+          type: boolean
+        elevate:
+          type: boolean
+    BaselineSummary:
+      type: object
+      required: [name, createdAt, host, profile, modules, privilege]
+      properties:
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        host:
+          type: object
+          additionalProperties: true
+        profile:
+          type: string
+          enum: [quick, full]
+        modules:
+          type: array
+          items:
+            type: string
+        privilege:
+          type: string
+          enum: [standard, elevated]
+    Baseline:
+      type: object
+      required: [schemaVersion, createdAt, host, profile, modules, privilege, processes, listening, persistence, integrity, surface]
+      properties:
+        schemaVersion:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        host:
+          type: object
+          additionalProperties: true
+        profile:
+          type: string
+          enum: [quick, full]
+        modules:
+          type: array
+          items:
+            type: string
+        privilege:
+          type: string
+          enum: [standard, elevated]
+        processes:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        listening:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        persistence:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        integrity:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        surface:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+    BaselinesResponse:
+      type: object
+      required: [ok, baselines]
+      properties:
+        ok:
+          type: boolean
+          enum: [true]
+        baselines:
+          type: array
+          items:
+            $ref: '#/components/schemas/BaselineSummary'
+    BaselineResponse:
+      type: object
+      required: [ok, baseline]
+      properties:
+        ok:
+          type: boolean
+          enum: [true]
+        baseline:
+          $ref: '#/components/schemas/Baseline'

@@ -1,0 +1,29 @@
+{
+  "registry": [],
+  "startup": [],
+  "tasks": [],
+  "hklm": [
+    {
+      "location": "HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "name": "SecurityHealth",
+      "command": "C:\\Windows\\System32\\SecurityHealthSystray.exe"
+    }
+  ],
+  "services": [
+    {
+      "name": "MySQL",
+      "displayName": "MySQL Server",
+      "state": "Running",
+      "startMode": "Auto",
+      "command": "\"C:\\Program Files\\MySQL\\bin\\mysqld.exe\" --service"
+    },
+    {
+      "name": "DisabledSvc",
+      "displayName": "Disabled Service",
+      "state": "Stopped",
+      "startMode": "Disabled",
+      "command": "C:\\Windows\\System32\\svchost.exe -k netsvcs"
+    }
+  ],
+  "errors": []
+}

@@ -1,0 +1,10 @@
+/target/
+/src-tauri/gen/
+node_modules/
+dist/
+logs/
+baselines/
+scans/
+reports/
+*.log
+.env

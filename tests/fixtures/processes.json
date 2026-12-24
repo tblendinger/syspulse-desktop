@@ -1,0 +1,23 @@
+[
+  {
+    "ProcessId": 100,
+    "ParentProcessId": 4,
+    "Name": "svchost.exe",
+    "ExecutablePath": "C:\\Windows\\System32\\svchost.exe",
+    "CommandLine": "C:\\Windows\\System32\\svchost.exe -k netsvcs"
+  },
+  {
+    "ProcessId": 200,
+    "ParentProcessId": 100,
+    "Name": "chrome.exe",
+    "ExecutablePath": "C:\\Program Files\\Google\\Chrome\\chrome.exe",
+    "CommandLine": "chrome.exe --type=renderer --token=abc123"
+  },
+  {
+    "ProcessId": 300,
+    "ParentProcessId": 200,
+    "Name": "helper.exe",
+    "ExecutablePath": null,
+    "CommandLine": null
+  }
+]

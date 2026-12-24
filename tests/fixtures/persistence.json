@@ -1,0 +1,33 @@
+{
+  "registry": [
+    {
+      "location": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "name": "OneDrive",
+      "command": "C:\\Users\\tblen\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe /background"
+    }
+  ],
+  "startup": [
+    {
+      "location": "C:\\Users\\tblen\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+      "name": "updater.lnk",
+      "command": "C:\\Users\\tblen\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\updater.lnk"
+    }
+  ],
+  "tasks": [
+    {
+      "name": "UpdateTask",
+      "path": "\\User\\",
+      "state": "Ready",
+      "userId": "tblen",
+      "actions": ["C:\\Users\\tblen\\AppData\\Local\\Temp\\update.exe --silent"]
+    },
+    {
+      "name": "DisabledTask",
+      "path": "\\User\\",
+      "state": "Disabled",
+      "userId": "tblen",
+      "actions": ["C:\\Windows\\System32\\cmd.exe /c echo hola"]
+    }
+  ],
+  "errors": { "source": "tasks", "message": "Access is denied." }
+}

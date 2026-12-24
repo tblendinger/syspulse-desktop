@@ -1,0 +1,28 @@
+[package]
+name = "syspulse-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "SysPulse para escritorio (Tauri v2 + Rust)"
+
+[lib]
+name = "syspulse_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+tauri.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+chrono.workspace = true
+syspulse-core.workspace = true
+syspulse-platform.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+sha2.workspace = true

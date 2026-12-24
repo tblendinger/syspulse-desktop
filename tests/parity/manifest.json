@@ -1,0 +1,55 @@
+{
+  "source": "Proyecto_prueba",
+  "commit": "36ffeb5f98f8845d89d6a05dcacb23bd4d2376c6",
+  "tag": "v1.0.0",
+  "files": [
+    {
+      "path": "docs/openapi.yaml",
+      "sha256": "fc2f57cd2e01173e7428b99acf5873f5871923069c4d2f1bc39bf1eb596eebb2"
+    },
+    {
+      "path": "tests/fixtures/baseline-v1.json",
+      "sha256": "01e4de75af3ad77f0135eaae2432ed3e6e2bd44fbf1305c31b2e3f2bc3bc6bd9"
+    },
+    {
+      "path": "tests/fixtures/integrity.json",
+      "sha256": "9ec41209435bf5b9f42dfa45506a89b04db245ad3179d276d4627ba563513eae"
+    },
+    {
+      "path": "tests/fixtures/netstat.txt",
+      "sha256": "5d76af0044f96578bf2fca07fa6a253160d69c57724fdc5a32e08592a280556e"
+    },
+    {
+      "path": "tests/fixtures/persistence-elevated.json",
+      "sha256": "a68cd075c059d7d527e7f38d8d69ba53da0f998cc34c6b68f0c49f16cddc6501"
+    },
+    {
+      "path": "tests/fixtures/persistence.json",
+      "sha256": "6300f56e3cc7c4b50f38cc4880f38a57d24df27b29c0af98457b4e7a1b6dde21"
+    },
+    {
+      "path": "tests/fixtures/process-load.json",
+      "sha256": "855739de668bb07ca674da6954460830160d0ce62e704c094eb1817e646b3b9c"
+    },
+    {
+      "path": "tests/fixtures/processes.json",
+      "sha256": "8cdf538f567131ce0bf48f1f4726c2e7ac9d9fb0c15e66c26ca77855b9353fe3"
+    },
+    {
+      "path": "tests/fixtures/surface.json",
+      "sha256": "ee465e6a6d74819a2fc61dac24fa73b30cf6313fc32c722db33c307262309e24"
+    },
+    {
+      "path": "tests/fixtures/tasklist.csv",
+      "sha256": "6a650d62ec66c9188d62aa857107787388a54b43ad0c84ddd84e3a6444a4ff92"
+    },
+    {
+      "path": "tests/fixtures/tcp.json",
+      "sha256": "f7acd3d936d87f9913e69bfb3bc35137f7b3d2b60adcdd04b7ab146a711f0d19"
+    },
+    {
+      "path": "tests/fixtures/udp.json",
+      "sha256": "b115dd51ca0cd46bca14089cd5a4bbadaa38ab7804d416629660352218fa26cb"
+    }
+  ]
+}

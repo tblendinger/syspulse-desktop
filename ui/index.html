@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SysPulse</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/diagnostics.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="prompt">$</span>
+      <h1>SysPulse</h1>
+      <span class="sub">monitor local</span>
+    </div>
+    <div class="status">
+      <span id="status-dot" class="dot"></span>
+      <span id="status-text">conectando…</span>
+      <span id="updated-at" class="muted"></span>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Secciones">
+    <button id="tab-monitor" class="tab active" role="tab" aria-selected="true" aria-controls="panel-monitor" data-tab="monitor">Monitor en vivo</button>
+    <button id="tab-diagnostics" class="tab" role="tab" aria-selected="false" aria-controls="panel-diagnostics" data-tab="diagnostics">Diagnóstico y Baseline</button>
+  </nav>
+
+  <section id="panel-monitor" role="tabpanel" aria-labelledby="tab-monitor">
+    <main class="grid">
+      <section class="card" aria-labelledby="cpu-title">
+        <div class="card-head">
+          <h2 id="cpu-title">CPU</h2>
+          <span id="cpu-value" class="metric">–</span>
+        </div>
+        <div class="bar"><div id="cpu-bar" class="bar-fill"></div></div>
+        <div id="cpu-cores" class="cores" aria-label="Uso por núcleo"></div>
+      </section>
+
+      <section id="mem-card" class="card" aria-labelledby="mem-title">
+        <div class="card-head">
+          <h2 id="mem-title">Memoria RAM</h2>
+          <div class="metric-wrap">
+            <span id="mem-badge" class="badge hidden" role="status">RAM alta</span>
+            <span id="mem-value" class="metric">–</span>
+          </div>
+        </div>
+        <div class="bar"><div id="mem-bar" class="bar-fill"></div></div>
+        <p id="mem-detail" class="detail">–</p>
+      </section>
+
+      <section class="card" aria-labelledby="disk-title">
+        <div class="card-head">
+          <h2 id="disk-title">Disco</h2>
+        </div>
+        <div id="disks" class="disks"></div>
+      </section>
+
+      <section class="card processes" aria-labelledby="proc-title">
+        <div class="card-head">
+          <h2 id="proc-title">Top procesos</h2>
+          <input id="proc-search" type="search" placeholder="filtrar por nombre…" autocomplete="off" />
+        </div>
+        <table>
+          <thead>
+            <tr><th>PID</th><th>Proceso</th><th>CPU %</th><th>RAM %</th><th>Acción</th></tr>
+          </thead>
+          <tbody id="proc-body"></tbody>
+        </table>
+        <p id="proc-empty" class="detail hidden">Sin coincidencias.</p>
+      </section>
+    </main>
+  </section>
+
+  <section id="panel-diagnostics" role="tabpanel" aria-labelledby="tab-diagnostics" class="hidden">
+    <div class="diag-grid">
+      <div class="diag-left">
+        <section class="card diag-controls" aria-labelledby="diag-scan-title">
+          <div class="card-head">
+            <h2 id="diag-scan-title">Nuevo escaneo</h2>
+          </div>
+
+          <div class="diag-form">
+            <label>Perfil
+              <select id="diag-profile">
+                <option value="quick">quick · procesos + red + superficie</option>
+                <option value="full" selected>full · + persistencia + integridad</option>
+              </select>
+            </label>
+
+            <label>Baseline para comparar
+              <select id="diag-baseline"><option value="">Sin baseline</option></select>
+            </label>
+
+            <label class="check">
+              <input id="diag-elevate" type="checkbox" />
+              Elevación UAC puntual (abre el prompt en este equipo)
+            </label>
+
+            <div class="diag-actions">
+              <button id="diag-scan" class="primary-btn" type="button">Escanear</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card diag-baseline-manage" aria-labelledby="diag-baseline-title">
+          <div class="card-head">
+            <h2 id="diag-baseline-title">Gestionar baseline</h2>
+          </div>
+
+          <div class="diag-form">
+            <label>Nombre del baseline
+              <input id="diag-baseline-name" type="text" placeholder="default: nombre del host" maxlength="64" />
+            </label>
+
+            <label>Perfil
+              <select id="diag-baseline-profile">
+                <option value="quick">quick · procesos + red + superficie</option>
+                <option value="full" selected>full · + persistencia + integridad</option>
+              </select>
+            </label>
+
+            <label class="check">
+              <input id="diag-baseline-elevate" type="checkbox" />
+              Elevación UAC puntual (abre el prompt en este equipo)
+            </label>
+
+            <label class="check">
+              <input id="diag-overwrite" type="checkbox" />
+              Sobrescribir si ya existe
+            </label>
+
+            <div class="diag-actions">
+              <button id="diag-baseline-btn" class="secondary-btn" type="button">Crear / actualizar baseline</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section class="card diag-summary" aria-labelledby="diag-summary-title">
+        <div class="card-head">
+          <h2 id="diag-summary-title">Diagnóstico vigente</h2>
+          <div id="diag-export" class="diag-actions"></div>
+        </div>
+        <p id="diag-meta" class="diag-meta">Sin reportes.</p>
+        <div id="diag-counters" class="counters"></div>
+        <div id="diag-coverage" class="coverage"></div>
+      </section>
+
+      <section class="card diag-jobbar" aria-labelledby="diag-job-title">
+        <div class="card-head">
+          <h2 id="diag-job-title">Estado del trabajo</h2>
+          <span id="diag-job-badge" class="badge hidden">en curso</span>
+          <div class="jobbar-actions">
+            <button id="diag-cancel" class="secondary-btn hidden" type="button">Finalizar diagnóstico</button>
+            <button id="diag-retry" class="secondary-btn hidden" type="button">Reintentar estado</button>
+          </div>
+        </div>
+        <p id="diag-job-state" class="detail">Sin trabajos recientes.</p>
+        <p id="diag-job-error" class="detail error-text hidden" role="alert"></p>
+        <div id="diag-progress" class="progress hidden"><div class="progress-fill"></div></div>
+      </section>
+
+      <section class="card diag-findings" aria-labelledby="diag-findings-title">
+        <div class="card-head">
+          <h2 id="diag-findings-title">Findings</h2>
+          <div class="diag-filters">
+            <select id="diag-filter-severity" aria-label="Filtrar por severidad">
+              <option value="">todas</option>
+              <option value="critica">crítica</option>
+              <option value="alta">alta</option>
+              <option value="media">media</option>
+              <option value="baja">baja</option>
+              <option value="info">info</option>
+            </select>
+            <select id="diag-filter-module" aria-label="Filtrar por módulo">
+              <option value="">todos</option>
+              <option value="processes">procesos</option>
+              <option value="network">red</option>
+              <option value="persistence">persistencia</option>
+              <option value="integrity">integridad</option>
+              <option value="surface">superficie</option>
+            </select>
+            <input id="diag-filter-text" type="search" placeholder="buscar…" aria-label="Buscar findings" />
+          </div>
+        </div>
+        <div id="diag-findings-list" class="findings"></div>
+        <p id="diag-findings-empty" class="detail hidden">Sin coincidencias.</p>
+      </section>
+
+      <section class="card diag-diff" aria-labelledby="diag-diff-title">
+        <div class="card-head">
+          <h2 id="diag-diff-title">Diff vs baseline</h2>
+        </div>
+        <div id="diag-diff-content" class="detail">Sin diff.</div>
+      </section>
+
+      <section class="card diag-history" aria-labelledby="diag-history-title">
+        <div class="card-head">
+          <h2 id="diag-history-title">Historial reciente</h2>
+        </div>
+        <p class="detail">Clic en una corrida para verla como diagnóstico vigente.</p>
+        <div id="diag-history-list" class="history-list"></div>
+      </section>
+    </div>
+  </section>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/bridge.js"></script>
+  <script src="/app.js" type="module"></script>
+  <script src="/tabs.js" type="module"></script>
+  <script src="/diagnostics.js" type="module"></script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+{
+  "firewall": [
+    {
+      "Name": "Domain",
+      "Enabled": true,
+      "DefaultInboundAction": "Block",
+      "DefaultOutboundAction": "Allow"
+    },
+    {
+      "Name": "Private",
+      "Enabled": true,
+      "DefaultInboundAction": "Block",
+      "DefaultOutboundAction": "Allow"
+    },
+    {
+      "Name": "Public",
+      "Enabled": false,
+      "DefaultInboundAction": "Allow",
+      "DefaultOutboundAction": "Allow"
+    }
+  ],
+  "defender": {
+    "antivirusEnabled": true,
+    "realTimeProtectionEnabled": false,
+    "signatureVersion": "1.400.0.0",
+    "signatureUpdatedAt": "2026-12-14T00:00:00.0000000"
+  },
+  "securityCenter": [{ "displayName": "Windows Defender", "productState": 397568 }],
+  "software": [
+    {
+      "scope": "HKLM",
+      "name": "Google Chrome",
+      "version": "131.0",
+      "publisher": "Google LLC",
+      "installDate": "20261010",
+      "registryKey": "Chrome"
+    },
+    {
+      "scope": "HKCU",
+      "name": "7-Zip",
+      "version": "24.0",
+      "publisher": "Igor Pavlov",
+      "installDate": "",
+      "registryKey": "7-Zip"
+    }
+  ],
+  "rdp": { "fDenyTSConnections": 0 },
+  "errors": [{ "source": "software:Broken", "message": "Access is denied." }]
+}

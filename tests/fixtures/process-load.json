@@ -1,0 +1,5 @@
+[
+  { "Id": 100, "CPU": 12.5, "WorkingSet64": 104857600 },
+  { "Id": 200, "CPU": 300, "WorkingSet64": 524288000 },
+  { "Id": 300, "CPU": null, "WorkingSet64": null }
+]
