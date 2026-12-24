@@ -3,6 +3,9 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
+use std::io::{BufRead, BufReader};
+
 use chrono::Utc;
 use serde_json::json;
 use syspulse_core::audit::{AuditPhase, AuditResult, MemoryAuditSink};
@@ -90,6 +93,50 @@ fn wait_until_listed(control: &SysinfoProcessControl, pid: u64) -> bool {
     false
 }
 
+fn wait_until_dead(control: &SysinfoProcessControl, pid: u64) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        if let Ok(None) = syspulse_core::kill::ProcessControl::lookup(control, pid) {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    false
+}
+
+#[cfg(windows)]
+fn force_kill(pid: u64) {
+    let _ = Command::new("taskkill.exe")
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// Lanza un PowerShell que imprime por stdout el PID de un proceso hijo creado
+/// con `Start-Process` y luego se queda vivo. Devuelve el handle del padre y el
+/// PID del hijo.
+#[cfg(windows)]
+fn spawn_windows_script(script: &str) -> (std::process::Child, u64) {
+    let mut child = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("debe poder lanzar powershell");
+    let stdout = child.stdout.take().expect("stdout de powershell");
+    let mut line = String::new();
+    BufReader::new(stdout)
+        .read_line(&mut line)
+        .expect("debe poder leer el PID que imprime powershell");
+    let pid = line
+        .trim()
+        .parse::<u64>()
+        .expect("powershell debe imprimir un PID válido");
+    (child, pid)
+}
+
 #[test]
 fn termina_un_proceso_hijo_real_y_lo_audita() {
     let mut child = spawn_child();
@@ -140,4 +187,93 @@ fn termina_un_proceso_hijo_real_y_lo_audita() {
     assert_eq!(entries[1].name.as_deref(), Some(name));
     assert_eq!(entries[0].request_id, entries[1].request_id);
     assert_eq!(entries[0].origin, None);
+}
+
+#[cfg(windows)]
+#[test]
+fn termina_tambien_los_hijos_desacoplados() {
+    let script = "$p = Start-Process ping.exe -ArgumentList '-n','30','127.0.0.1' -WindowStyle Hidden -PassThru; Write-Output $p.Id; Start-Sleep 30";
+    let (mut shell, child_pid) = spawn_windows_script(script);
+    let parent_pid = u64::from(shell.id());
+
+    let control = SysinfoProcessControl::new().unwrap();
+    let listed = wait_until_listed(&control, parent_pid) && wait_until_listed(&control, child_pid);
+
+    let audit = Arc::new(MemoryAuditSink::new());
+    let service = KillService::with_defaults(
+        Arc::new(SysinfoProcessControl::new().unwrap()),
+        audit,
+        Platform::current(),
+    );
+    let response = if listed {
+        service.handle(KillRequest {
+            raw_pid_segment: parent_pid.to_string(),
+            method: "POST".to_string(),
+            body: Some(json!({ "confirm": true })),
+        })
+    } else {
+        panic!("el padre {parent_pid} o el hijo {child_pid} no aparecieron en sysinfo");
+    };
+
+    let child_dead = wait_until_dead(&control, child_pid);
+    if !child_dead {
+        force_kill(child_pid);
+    }
+    let _ = shell.kill();
+    let _ = shell.wait();
+
+    assert_eq!(
+        response.status, 200,
+        "kill falló: {} {}",
+        response.status, response.body
+    );
+    assert!(
+        child_dead,
+        "el hijo desacoplado {child_pid} sobrevivió al kill del padre {parent_pid}"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn termina_la_aplicacion_completa_si_se_elige_un_hijo() {
+    let script = "$c = Start-Process powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep 30' -WindowStyle Hidden -PassThru; Write-Output $c.Id; Start-Sleep 30";
+    let (mut shell, child_pid) = spawn_windows_script(script);
+    let root_pid = u64::from(shell.id());
+
+    let control = SysinfoProcessControl::new().unwrap();
+    let listed = wait_until_listed(&control, root_pid) && wait_until_listed(&control, child_pid);
+
+    let audit = Arc::new(MemoryAuditSink::new());
+    let service = KillService::with_defaults(
+        Arc::new(SysinfoProcessControl::new().unwrap()),
+        audit,
+        Platform::current(),
+    );
+    let response = if listed {
+        service.handle(KillRequest {
+            raw_pid_segment: child_pid.to_string(),
+            method: "POST".to_string(),
+            body: Some(json!({ "confirm": true })),
+        })
+    } else {
+        panic!("la raíz {root_pid} o el hijo {child_pid} no aparecieron en sysinfo");
+    };
+
+    let root_dead = wait_until_dead(&control, root_pid);
+    if !root_dead {
+        force_kill(root_pid);
+    }
+    force_kill(child_pid);
+    let _ = shell.kill();
+    let _ = shell.wait();
+
+    assert_eq!(
+        response.status, 200,
+        "kill falló: {} {}",
+        response.status, response.body
+    );
+    assert!(
+        root_dead,
+        "la raíz {root_pid} siguió viva después de terminar el hijo {child_pid}"
+    );
 }
