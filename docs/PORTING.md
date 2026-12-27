@@ -8,8 +8,8 @@ Referencia congelada: `Proyecto_prueba` en `36ffeb5f98f8845d89d6a05dcacb23bd4d23
 |---|---|---|
 | **0** | Estructura del repo, copias de paridad, manifiesto SHA-256, `AGENTS.md`, este documento, CI, repo privado en GitHub. | Hecho |
 | **1** | Monitor en vivo + kill auditado + stubs de seguridad: `ui/bridge.js`, `syspulse-core`, `syspulse-platform`, shell Tauri con CSP estricta y comandos reales, tests. | Hecho |
-| **2** | Motor de diagnóstico: colectores, reglas, baseline, motor de escaneo, reportes JSON/HTML y baselines detrás de los comandos ya existentes (hoy 501). Incluye lock de proceso, intercambio UAC verificado y HTML offline con CSP por hash. | Pendiente |
-| **3** | UI de diagnóstico completa en escritorio: estados reales, descarga/apertura de reportes por IPC (hoy `reportUrl()` apunta a rutas HTTP sin resolver), render con `textContent`. | Pendiente |
+| **2** | Motor de diagnóstico en `syspulse-diagnostics`: colectores, normalización, reglas, baseline v2 con migración v1, motor de escaneo, reportes JSON y baselines persistidos y comandos `/api/security/*` reales (salvo `get_report_html`, que responde 501). | Hecho |
+| **3** | UI de diagnóstico completa y límites diferidos: UAC con `--elevated-job`, lock entre procesos, bandeja del sistema, reporte HTML offline y descargas por IPC, render con `textContent`. | Pendiente |
 | **4** | Empaquetado e instalación: activar `bundle`, NSIS/MSI, iconos, firma/versionado, verificaciones en máquina limpia. | Pendiente |
 
 ## Mapa de módulos v1 → Rust
@@ -27,25 +27,25 @@ Referencia congelada: `Proyecto_prueba` en `36ffeb5f98f8845d89d6a05dcacb23bd4d23
 | `http-utils.ts` | `ui/bridge.js` + `crates/syspulse-core/src/kill.rs` | El parseo de método/ruta/JSON pasa a la allowlist del puente; los mensajes de error HTTP se conservan. |
 | `index.ts` | `src-tauri/src/lib.rs` | Arranque: `tracing-subscriber`, `AppState` en `setup`, `generate_handler!` con los 11 comandos. |
 | `logger.ts` | `tracing` + `tracing-subscriber` | Log por stderr (visible con `cargo tauri dev`); el detalle crudo de fallos solo va al log, nunca al payload. |
-| `src/security/**` | Pendiente (Hito 2) | Ver abajo. |
-| `public/*` | `ui/*` | Copia literal; único cambio: `index.html` carga `/bridge.js` antes de los módulos. `ui/api-client.js` es idéntico a v1. |
+| `src/security/**` | `crates/syspulse-diagnostics/src/**` + `src-tauri/src/commands/security.rs` | Ver abajo. |
+| `public/*` | `ui/*` | Copia literal; único cambio: `index.html` carga `/bridge.js` antes de los módulos y `diagnostics.js` desactiva UAC/HTML/descargas hasta el Hito 3. `ui/api-client.js` es idéntico a v1. |
 
-### Seguridad (Hito 2, aún no portado)
+### Seguridad (Hito 2)
 
-La API de `src/security/security-api.ts` ya está reflejada como stubs en `src-tauri/src/commands/security.rs` (validaciones y mensajes idénticos; lecturas vacías; escrituras 501). El mapeo previsto:
+El motor vive en `crates/syspulse-diagnostics/` (dominio, colectores, normalización, reglas, baseline, stores y `ScanManager`) y los adaptadores de sistema en `crates/syspulse-platform/` (`CommandRunner`, `HostInfo`). `src-tauri/src/commands/security.rs` expone los comandos reales con envelope `{ ok, status, body }` y `spawn_blocking`; `get_report_html` sigue respondiendo 501. Mapeo:
 
-| v1 | Rust previsto | Invariantes críticas |
+| v1 | Rust | Invariantes críticas |
 |---|---|---|
-| `security/store-paths.ts`, `paths.ts` | Módulo de rutas de datos | Reportes y baselines contenidos en su directorio; UUID estricto y `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`. |
-| `security/process-lock.ts` | Lock de escaneo | `create_new`, metadata y stale recovery que nunca roba un PID vivo. |
-| `security/elevation.ts`, `elevated-job.ts`, `bin.ts`, `cli.ts` | Elevación UAC y job elevado | Intercambio sin symlinks, verificado sobre el mismo handle; fallo cerrado si `dev`/`ino` no coinciden o `ino` es 0; temporal exclusivo con `fsync` y techo 180 s. |
-| `security/scan-manager.ts`, `engine.ts`, `coverage.ts` | Orquestación de escaneo | Mismo estado (`running`, `job`, `lastReport`) y cancelación. |
-| `security/collectors/*`, `normalize.ts`, `platform.ts`, `redact.ts`, `utils.ts` | Colectores y normalización | Mismos esquemas de datos y redacción; sin comandos shell genéricos desde la UI. |
-| `security/rules/*`, `diff.ts`, `baseline.ts`, `baseline-store.ts`, `schema.ts` | Reglas, diff y baselines | Mismos IDs de regla y severidades; los fixtures de `tests/fixtures/` son la referencia de compatibilidad. |
-| `security/report-html.ts`, `report-store.ts` | Reportes JSON/HTML | HTML offline autocontenido, CSP por hash, escape de todo dato dinámico. |
-| `security/types.ts`, `profiles.ts`, `security-api.ts` | DTOs y comandos | Tabla de `docs/BRIDGE.md`. |
+| `security/store-paths.ts`, `paths.ts`, `report-store.ts`, `baseline-store.ts` | `store_paths.rs`, `paths.rs`, `report_store.rs`, `baseline_store.rs` | Reportes y baselines contenidos en su directorio; UUID estricto y `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`. |
+| `security/collectors/*`, `normalize.ts`, `platform.ts`, `redact.ts`, `utils.ts` | `collectors/*`, `normalize.rs`, `paths.rs`, `redact.rs`, `util.rs` | Mismos esquemas de datos y redacción; sin comandos shell genéricos desde la UI. |
+| `security/rules/*`, `diff.ts`, `baseline.ts`, `schema.ts` | `rules/*`, `diff.rs`, `baseline.rs`, `schema.rs` | Mismos IDs de regla y severidades; los fixtures de `tests/fixtures/` son la referencia de compatibilidad. |
+| `security/scan-manager.ts`, `engine.ts`, `coverage.ts`, `types.ts`, `profiles.ts` | `scan_manager.rs`, `engine.rs`, `coverage.rs`, `types.rs`, `profiles.rs` | Mismo estado (`running`, `job`, `lastReport`) y cancelación. |
+| `security/process-lock.ts` | Pendiente (Hito 3) | Lock atómico entre procesos con `create_new`, metadata y stale recovery que nunca roba un PID vivo. |
+| `security/elevation.ts`, `elevated-job.ts`, `bin.ts`, `cli.ts` | Pendiente (Hito 3) | UAC y job elevado `--elevated-job`: intercambio sin symlinks verificado sobre el mismo handle; temporal exclusivo con `fsync` y techo 180 s. |
+| `security/report-html.ts` | Pendiente (Hito 3) | HTML offline autocontenido con CSP por hash, escape de todo dato dinámico y descargas por IPC. |
+| `security/security-api.ts` | `src-tauri/src/commands/security.rs` | Tabla de `docs/BRIDGE.md`; `get_report_html` devuelve 501. |
 
-Los tests de v1 en `Proyecto_prueba/test/**` (incluidos `test/security/*` y sus fixtures) son la especificación de comportamiento a replicar; los fixtures ya están copiados en `tests/fixtures/`.
+Los tests de v1 en `Proyecto_prueba/test/**` (incluidos `test/security/*` y sus fixtures) son la especificación de comportamiento a replicar; las 11 fixtures se validan en `crates/syspulse-diagnostics/tests/fixtures_parity.rs` y `src-tauri/tests/parity.rs`. Pasan al Hito 3: elevación UAC (`--elevated-job`), lock entre procesos, bandeja del sistema, reporte HTML offline y descargas.
 
 ## Diferencias deliberadas con v1
 
@@ -64,4 +64,4 @@ cargo test --workspace
 cargo tauri build --debug --no-bundle
 ```
 
-La paridad de copias se comprueba en `src-tauri/tests/parity.rs`; las guardas de CSP, capability, scripts y allowlist en `src-tauri/tests/csp_config.rs`. Cualquier cambio en `docs/openapi.yaml` o en los fixtures debe venir de una nueva versión de v1 y actualizar `tests/parity/manifest.json` en el mismo commit.
+La paridad de copias se comprueba en `src-tauri/tests/parity.rs`; el procesamiento real de las 11 fixtures con colectores, normalizador y baseline en `crates/syspulse-diagnostics/tests/fixtures_parity.rs`; las guardas de CSP, capability, scripts y allowlist en `src-tauri/tests/csp_config.rs`. Cualquier cambio en `docs/openapi.yaml` o en los fixtures debe venir de una nueva versión de v1 y actualizar `tests/parity/manifest.json` en el mismo commit.

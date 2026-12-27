@@ -21,6 +21,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 chrono.workspace = true
 syspulse-core.workspace = true
+syspulse-diagnostics.workspace = true
 syspulse-platform.workspace = true
 
 [dev-dependencies]

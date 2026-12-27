@@ -5,10 +5,11 @@ import {
   getSecurityStatus,
   listBaselines,
   listReports,
-  reportUrl,
   startScan,
 } from './api-client.js';
 
+const ELEVATION_NOTICE = 'Elevación UAC disponible en el Hito 3';
+const REPORT_EXPORT_NOTICE = 'Reporte HTML y descarga disponibles en el Hito 3';
 const POLL_MS = 2000;
 const MAX_POLL_RETRIES = 2;
 const SEVERITIES = ['critica', 'alta', 'media', 'baja', 'info'];
@@ -87,6 +88,34 @@ function option(value, label) {
   return node;
 }
 
+function disabledButton(label, notice, className = '') {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.disabled = true;
+  button.textContent = label;
+  button.title = notice;
+  button.setAttribute('aria-label', `${label}: ${notice}`);
+  if (className) button.className = className;
+  return button;
+}
+
+function disableElevationCheckbox(checkbox) {
+  if (!checkbox) return;
+  checkbox.checked = false;
+  checkbox.disabled = true;
+  checkbox.title = ELEVATION_NOTICE;
+
+  const note = document.createElement('span');
+  note.className = 'muted stage3-note';
+  note.textContent = ELEVATION_NOTICE;
+  const container = checkbox.closest('label') ?? checkbox.parentElement;
+  if (container) {
+    container.append(note);
+  } else {
+    checkbox.insertAdjacentElement('afterend', note);
+  }
+}
+
 function formatDate(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('es-AR');
@@ -114,10 +143,8 @@ function setBusy(busy) {
     el.baselineButton,
     el.profile,
     el.baseline,
-    el.elevate,
     el.baselineName,
     el.baselineProfile,
-    el.baselineElevate,
     el.overwrite,
   ]) {
     node.disabled = busy;
@@ -256,17 +283,9 @@ function renderHistoryRow(report) {
 
   const actions = document.createElement('div');
   actions.className = 'history-actions';
-  const html = document.createElement('a');
-  html.href = reportUrl(report.id, 'html');
-  html.target = '_blank';
-  html.rel = 'noopener';
-  html.textContent = 'html';
-
-  const json = document.createElement('a');
-  json.href = reportUrl(report.id, 'json', { download: true });
-  json.textContent = 'json';
-
-  actions.append(html, json);
+  const html = disabledButton('html', REPORT_EXPORT_NOTICE);
+  const json = disabledButton('json', REPORT_EXPORT_NOTICE);
+  actions.append(html, json, createStage3Note(REPORT_EXPORT_NOTICE));
   row.append(open, actions);
   if (state.lastReport?.scanId === report.id) row.classList.add('active');
   return row;
@@ -361,25 +380,23 @@ function renderCoverage(report) {
   );
 }
 
-function renderExport(report) {
-  const open = document.createElement('a');
-  open.className = 'link-btn';
-  open.href = reportUrl(report.scanId, 'html');
-  open.target = '_blank';
-  open.rel = 'noopener';
-  open.textContent = 'Ver HTML';
+function createStage3Note(text) {
+  const note = document.createElement('span');
+  note.className = 'muted stage3-note';
+  note.textContent = text;
+  return note;
+}
 
-  const html = document.createElement('a');
-  html.className = 'link-btn';
-  html.href = reportUrl(report.scanId, 'html', { download: true });
-  html.textContent = 'Descargar HTML';
-
-  const json = document.createElement('a');
-  json.className = 'link-btn';
-  json.href = reportUrl(report.scanId, 'json', { download: true });
-  json.textContent = 'Descargar JSON';
-
-  el.export.replaceChildren(open, html, json);
+function renderExport() {
+  const open = disabledButton('Ver HTML', REPORT_EXPORT_NOTICE, 'link-btn');
+  const html = disabledButton('Descargar HTML', REPORT_EXPORT_NOTICE, 'link-btn');
+  const json = disabledButton('Descargar JSON', REPORT_EXPORT_NOTICE, 'link-btn');
+  el.export.replaceChildren(
+    open,
+    html,
+    json,
+    createStage3Note(REPORT_EXPORT_NOTICE),
+  );
 }
 
 function findingMatches(finding, severity, module, term) {
@@ -504,7 +521,7 @@ function renderReport(report) {
 
   renderCounters(report);
   renderCoverage(report);
-  renderExport(report);
+  renderExport();
   renderFindings();
   renderDiff(report);
 }
@@ -517,12 +534,6 @@ async function startJob(kind) {
   state.pollStopped = false;
   el.retry.classList.add('hidden');
 
-  const wantsElevation = kind === 'baseline' ? el.baselineElevate.checked : el.elevate.checked;
-  if (wantsElevation) {
-    const proceed = window.confirm('Se abrirá el prompt de UAC en este equipo. ¿Continuar?');
-    if (!proceed) return;
-  }
-
   setBusy(true);
   setJobMessage('Iniciando…');
 
@@ -531,14 +542,14 @@ async function startJob(kind) {
     if (kind === 'baseline') {
       const payload = {
         profile: el.baselineProfile.value,
-        elevate: el.baselineElevate.checked,
+        elevate: false,
         overwrite: el.overwrite.checked,
       };
       const name = el.baselineName.value.trim();
       if (name) payload.name = name;
       response = await createBaseline(payload);
     } else {
-      const payload = { profile: el.profile.value, elevate: el.elevate.checked };
+      const payload = { profile: el.profile.value, elevate: false };
       if (el.baseline.value) payload.baseline = el.baseline.value;
       response = await startScan(payload);
     }
@@ -586,6 +597,8 @@ function bindEvents() {
 }
 
 async function init() {
+  disableElevationCheckbox(el.elevate);
+  disableElevationCheckbox(el.baselineElevate);
   bindEvents();
   await Promise.allSettled([loadBaselines(), loadReports()]);
 

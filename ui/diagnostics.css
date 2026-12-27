@@ -141,7 +141,7 @@
 }
 
 .secondary-btn:hover:not(:disabled),
-.link-btn:hover {
+.link-btn:hover:not(:disabled) {
   border-color: var(--accent);
   color: var(--accent);
 }
@@ -150,6 +150,19 @@
 .secondary-btn:disabled {
   opacity: 0.45;
   cursor: wait;
+}
+
+.link-btn:disabled,
+.history-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.stage3-note {
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: none;
+  letter-spacing: 0;
 }
 
 .diag-meta {
@@ -425,6 +438,8 @@
 
 .history-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 
@@ -444,7 +459,7 @@
 }
 
 .history-actions a:hover,
-.history-actions button:hover {
+.history-actions button:hover:not(:disabled) {
   color: var(--accent);
   border-color: var(--accent);
 }

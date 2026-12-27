@@ -1,8 +1,16 @@
 //! Adaptadores del sistema operativo para SysPulse. Implementan los traits
-//! del core usando `sysinfo`; el core no conoce esta crate.
+//! del core y del motor de diagnóstico usando `sysinfo` y APIs de Windows; ni
+//! `syspulse-core` ni `syspulse-diagnostics` conocen esta crate.
 
+pub mod command;
+#[cfg(windows)]
+mod command_windows;
+pub mod host;
 pub mod metrics_sysinfo;
 pub mod processes_sysinfo;
 
+pub use command::SystemCommandRunner;
+pub use host::get_host_info;
 pub use metrics_sysinfo::SysinfoMetricsSource;
 pub use processes_sysinfo::SysinfoProcessControl;
+pub use syspulse_diagnostics::runner::CommandRunner;

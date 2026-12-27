@@ -7,7 +7,13 @@ use syspulse_core::config::{
 };
 use syspulse_core::kill::{KillService, Platform};
 use syspulse_core::metrics::MetricsCollector;
-use syspulse_platform::{SysinfoMetricsSource, SysinfoProcessControl};
+use syspulse_diagnostics::baseline_store::BaselineStore;
+use syspulse_diagnostics::report_store::ReportStore;
+use syspulse_diagnostics::scan_manager::{ScanManager, ScanManagerOptions, engine_executor};
+use syspulse_diagnostics::util::WarnCallback;
+use syspulse_platform::{
+    CommandRunner, SysinfoMetricsSource, SysinfoProcessControl, SystemCommandRunner, get_host_info,
+};
 use tauri::App;
 
 use crate::paths;
@@ -16,6 +22,9 @@ use crate::paths;
 pub struct AppState {
     pub metrics: Arc<MetricsCollector>,
     pub kills: Arc<KillService>,
+    pub reports: Arc<ReportStore>,
+    pub baselines: Arc<BaselineStore>,
+    pub scans: ScanManager,
 }
 
 impl AppState {
@@ -65,6 +74,31 @@ impl AppState {
             Platform::current(),
         ));
 
-        Ok(Self { metrics, kills })
+        let security_warn: WarnCallback = Arc::new(|message| tracing::warn!("{message}"));
+        let reports = Arc::new(ReportStore::new(
+            data_dir.join("reports"),
+            Arc::clone(&security_warn),
+        ));
+        let baselines = Arc::new(BaselineStore::new(
+            data_dir.join("baselines"),
+            Arc::clone(&security_warn),
+        ));
+        let host = get_host_info();
+        let platform = host.platform.clone();
+        let runner: Arc<dyn CommandRunner> = Arc::new(SystemCommandRunner::new());
+        let execute = engine_executor(runner, host, platform);
+        let scans = ScanManager::new(
+            Arc::clone(&reports),
+            Arc::clone(&baselines),
+            ScanManagerOptions::new(execute).with_warn(security_warn),
+        );
+
+        Ok(Self {
+            metrics,
+            kills,
+            reports,
+            baselines,
+            scans,
+        })
     }
 }

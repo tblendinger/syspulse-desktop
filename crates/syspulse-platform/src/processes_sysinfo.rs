@@ -1,10 +1,14 @@
 //! Control de procesos basado en `sysinfo`.
 
+use std::collections::HashSet;
 use std::sync::Mutex;
 
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System};
 use syspulse_core::error::ControlError;
-use syspulse_core::kill::{ProcessControl, ProcessTarget, TerminateOutcome};
+use syspulse_core::kill::{
+    Platform, ProcessControl, ProcessTarget, TerminateOutcome, is_protected_name,
+    normalize_process_name,
+};
 
 pub struct SysinfoProcessControl {
     system: Mutex<System>,
@@ -18,6 +22,72 @@ fn refresh_one(system: &mut System, pid: Pid) {
         true,
         ProcessRefreshKind::nothing(),
     );
+}
+
+fn refresh_all(system: &mut System) {
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+}
+
+/// Los shells del escritorio no forman parte de la aplicación elegida: si el
+/// árbol llega a uno de ellos se corta ahí para no cerrar la sesión.
+fn is_shell_boundary(name: &str) -> bool {
+    let normalized = normalize_process_name(name);
+    normalized == "explorer" || is_protected_name(name)
+}
+
+fn parent_pid_of(system: &System, pid: Pid) -> Option<Pid> {
+    system.process(pid).and_then(|process| process.parent())
+}
+
+/// Averigua la raíz de la aplicación a la que pertenece `pid` subiendo por la
+/// cadena de padres, sin atravesar el proceso actual, su padre, procesos
+/// críticos ni shells del escritorio. Solo asciende cuando el padre tiene el
+/// mismo nombre normalizado que el proceso elegido, para no arrastrar al
+/// terminal o launcher que lo abrió.
+fn application_root(system: &System, pid: Pid, self_pid: u64, parent_pid: Option<u64>) -> Pid {
+    let Some(target) = system.process(pid) else {
+        return pid;
+    };
+    let target_name = normalize_process_name(&target.name().to_string_lossy());
+    let mut root = pid;
+    let mut seen = HashSet::from([pid]);
+    while let Some(parent) = parent_pid_of(system, root) {
+        let parent_u64 = u64::from(parent.as_u32());
+        if parent_u64 == self_pid || Some(parent_u64) == parent_pid {
+            break;
+        }
+        if parent_u64 == 0 || parent_u64 == 4 || !seen.insert(parent) {
+            break;
+        }
+        let Some(process) = system.process(parent) else {
+            break;
+        };
+        let parent_name = process.name().to_string_lossy();
+        if is_shell_boundary(&parent_name) || normalize_process_name(&parent_name) != target_name {
+            break;
+        }
+        root = parent;
+    }
+    root
+}
+
+/// Reúne la raíz y todos sus descendientes vivos.
+fn collect_tree(system: &System, root: Pid) -> Vec<Pid> {
+    let mut collected = HashSet::new();
+    let mut stack = vec![root];
+    while let Some(current) = stack.pop() {
+        if !collected.insert(current) {
+            continue;
+        }
+        for (pid, process) in system.processes() {
+            if process.parent() == Some(current) {
+                stack.push(*pid);
+            }
+        }
+    }
+    let mut pids: Vec<Pid> = collected.into_iter().filter(|pid| *pid != root).collect();
+    pids.push(root);
+    pids
 }
 
 impl SysinfoProcessControl {
@@ -79,11 +149,36 @@ impl ProcessControl for SysinfoProcessControl {
             .system
             .lock()
             .map_err(|_| ControlError::new("lock", "estado de procesos envenenado"))?;
-        refresh_one(&mut system, sys_pid);
-        let Some(process) = system.process(sys_pid) else {
+        refresh_all(&mut system);
+        if system.process(sys_pid).is_none() {
             return Ok(TerminateOutcome::NotFound);
-        };
-        if process.kill() {
+        }
+
+        let critical = Platform::current().critical_pids();
+        let root = application_root(&system, sys_pid, self.self_pid, self.parent_pid);
+        let tree = collect_tree(&system, root);
+        let mut target_killed = false;
+        for tree_pid in tree {
+            let tree_pid_u64 = u64::from(tree_pid.as_u32());
+            if tree_pid_u64 == self.self_pid
+                || Some(tree_pid_u64) == self.parent_pid
+                || critical.contains(&tree_pid_u64)
+            {
+                continue;
+            }
+            let Some(process) = system.process(tree_pid) else {
+                continue;
+            };
+            if tree_pid_u64 != pid && is_protected_name(&process.name().to_string_lossy()) {
+                // Un ancestro o descendiente protegido no se toca.
+                continue;
+            }
+            let killed = process.kill();
+            if tree_pid == sys_pid {
+                target_killed = killed;
+            }
+        }
+        if target_killed {
             return Ok(TerminateOutcome::Killed);
         }
         // `kill()` devuelve false tanto si el proceso ya no existe como si el

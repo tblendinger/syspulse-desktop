@@ -235,6 +235,108 @@ fn termina_tambien_los_hijos_desacoplados() {
 
 #[cfg(windows)]
 #[test]
+fn no_asciende_a_un_padre_con_nombre_distinto() {
+    let script = "$p = Start-Process ping.exe -ArgumentList '-n','30','127.0.0.1' -WindowStyle Hidden -PassThru; Write-Output $p.Id; Start-Sleep 30";
+    let (mut shell, child_pid) = spawn_windows_script(script);
+    let parent_pid = u64::from(shell.id());
+
+    let control = SysinfoProcessControl::new().unwrap();
+    let listed = wait_until_listed(&control, parent_pid) && wait_until_listed(&control, child_pid);
+
+    let audit = Arc::new(MemoryAuditSink::new());
+    let service = KillService::with_defaults(
+        Arc::new(SysinfoProcessControl::new().unwrap()),
+        audit,
+        Platform::current(),
+    );
+    let response = if listed {
+        service.handle(KillRequest {
+            raw_pid_segment: child_pid.to_string(),
+            method: "POST".to_string(),
+            body: Some(json!({ "confirm": true })),
+        })
+    } else {
+        let _ = shell.kill();
+        let _ = shell.wait();
+        panic!("el padre {parent_pid} o el hijo {child_pid} no aparecieron en sysinfo");
+    };
+
+    let child_dead = wait_until_dead(&control, child_pid);
+    if !child_dead {
+        force_kill(child_pid);
+    }
+    let parent_alive = wait_until_listed(&control, parent_pid);
+    if parent_alive {
+        force_kill(parent_pid);
+    }
+    let _ = shell.kill();
+    let _ = shell.wait();
+
+    assert_eq!(
+        response.status, 200,
+        "kill falló: {} {}",
+        response.status, response.body
+    );
+    assert!(child_dead, "el proceso elegido {child_pid} debía terminar");
+    assert!(
+        parent_alive,
+        "el padre {parent_pid} con otro nombre no debía terminar"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn asciende_a_un_padre_con_el_mismo_nombre_normalizado() {
+    let script = "$c = Start-Process powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep 30' -WindowStyle Hidden -PassThru; Write-Output $c.Id; Start-Sleep 30";
+    let (mut shell, child_pid) = spawn_windows_script(script);
+    let parent_pid = u64::from(shell.id());
+
+    let control = SysinfoProcessControl::new().unwrap();
+    let listed = wait_until_listed(&control, parent_pid) && wait_until_listed(&control, child_pid);
+
+    let audit = Arc::new(MemoryAuditSink::new());
+    let service = KillService::with_defaults(
+        Arc::new(SysinfoProcessControl::new().unwrap()),
+        audit,
+        Platform::current(),
+    );
+    let response = if listed {
+        service.handle(KillRequest {
+            raw_pid_segment: child_pid.to_string(),
+            method: "POST".to_string(),
+            body: Some(json!({ "confirm": true })),
+        })
+    } else {
+        let _ = shell.kill();
+        let _ = shell.wait();
+        panic!("el padre {parent_pid} o el hijo {child_pid} no aparecieron en sysinfo");
+    };
+
+    let child_dead = wait_until_dead(&control, child_pid);
+    if !child_dead {
+        force_kill(child_pid);
+    }
+    let parent_dead = wait_until_dead(&control, parent_pid);
+    if !parent_dead {
+        force_kill(parent_pid);
+    }
+    let _ = shell.kill();
+    let _ = shell.wait();
+
+    assert_eq!(
+        response.status, 200,
+        "kill falló: {} {}",
+        response.status, response.body
+    );
+    assert!(child_dead, "el proceso elegido {child_pid} debía terminar");
+    assert!(
+        parent_dead,
+        "el padre {parent_pid} con el mismo nombre normalizado debía terminar"
+    );
+}
+
+#[cfg(windows)]
+#[test]
 fn termina_la_aplicacion_completa_si_se_elige_un_hijo() {
     let script = "$c = Start-Process powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep 30' -WindowStyle Hidden -PassThru; Write-Output $c.Id; Start-Sleep 30";
     let (mut shell, child_pid) = spawn_windows_script(script);
