@@ -29,7 +29,7 @@ syspulse-diagnostics = { path = "crates/syspulse-diagnostics" }
 syspulse-platform = { path = "crates/syspulse-platform" }
 tempfile = "3.27.0"
 sha1 = "0.10.6"
-sha2 = "0.10.9"
+sha2 = "0.11.3"
 
 [profile.release]
 panic = "abort"
