@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use syspulse_core::audit::{AuditSink, FileAuditSink};
@@ -8,14 +9,20 @@ use syspulse_core::config::{
 use syspulse_core::kill::{KillService, Platform};
 use syspulse_core::metrics::MetricsCollector;
 use syspulse_diagnostics::baseline_store::BaselineStore;
+use syspulse_diagnostics::elevated_job::ElevationProvider;
+use syspulse_diagnostics::process_lock::ProcessLockConfig;
 use syspulse_diagnostics::report_store::ReportStore;
-use syspulse_diagnostics::scan_manager::{ScanManager, ScanManagerOptions, engine_executor};
+use syspulse_diagnostics::scan_manager::{
+    ScanManager, ScanManagerOptions, engine_executor_with_elevation,
+};
 use syspulse_diagnostics::util::WarnCallback;
 use syspulse_platform::{
-    CommandRunner, SysinfoMetricsSource, SysinfoProcessControl, SystemCommandRunner, get_host_info,
+    CommandRunner, SysinfoMetricsSource, SysinfoProcessControl, SystemCommandRunner,
+    SystemPidLiveness, get_host_info,
 };
 use tauri::App;
 
+use crate::elevated::WindowsElevationProvider;
 use crate::paths;
 
 /// Estado compartido por los comandos Tauri. Construido una vez en `setup`.
@@ -25,6 +32,7 @@ pub struct AppState {
     pub reports: Arc<ReportStore>,
     pub baselines: Arc<BaselineStore>,
     pub scans: ScanManager,
+    pub data_dir: PathBuf,
 }
 
 impl AppState {
@@ -86,11 +94,17 @@ impl AppState {
         let host = get_host_info();
         let platform = host.platform.clone();
         let runner: Arc<dyn CommandRunner> = Arc::new(SystemCommandRunner::new());
-        let execute = engine_executor(runner, host, platform);
+        let elevation: Arc<dyn ElevationProvider> =
+            Arc::new(WindowsElevationProvider::new(data_dir.clone()));
+        let execute = engine_executor_with_elevation(runner, host, platform, elevation);
+        let lock_config = ProcessLockConfig::new(Arc::new(SystemPidLiveness))
+            .with_warn(Arc::clone(&security_warn));
         let scans = ScanManager::new(
             Arc::clone(&reports),
             Arc::clone(&baselines),
-            ScanManagerOptions::new(execute).with_warn(security_warn),
+            ScanManagerOptions::new(execute)
+                .with_warn(security_warn)
+                .with_process_lock(data_dir.join("security.lock"), lock_config),
         );
 
         Ok(Self {
@@ -99,6 +113,7 @@ impl AppState {
             reports,
             baselines,
             scans,
+            data_dir: data_dir.clone(),
         })
     }
 }

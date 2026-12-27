@@ -7,10 +7,12 @@ pub mod command;
 mod command_windows;
 pub mod host;
 pub mod metrics_sysinfo;
+pub mod process_liveness;
 pub mod processes_sysinfo;
 
 pub use command::SystemCommandRunner;
 pub use host::get_host_info;
 pub use metrics_sysinfo::SysinfoMetricsSource;
+pub use process_liveness::{SystemPidLiveness, is_process_alive};
 pub use processes_sysinfo::SysinfoProcessControl;
 pub use syspulse_diagnostics::runner::CommandRunner;

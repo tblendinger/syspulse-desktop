@@ -105,6 +105,21 @@
     return bridgeError(404, 'Ruta no encontrada');
   }
 
+  const REPORT_FORMATS = { html: true, json: true };
+
+  async function openReportHtml(id) {
+    return invokeSafe('open_report_html', { id: String(id ?? '') });
+  }
+
+  async function saveReport(id, format) {
+    const value = String(format ?? '');
+    if (!Object.prototype.hasOwnProperty.call(REPORT_FORMATS, value)) {
+      return bridgeError(400, 'Formato de reporte inválido');
+    }
+    return invokeSafe('save_report', { id: String(id ?? ''), format: value });
+  }
+
   window.syspulse = window.syspulse || {};
   window.syspulse.api = { send };
+  window.syspulse.reports = { openHtml: openReportHtml, save: saveReport };
 })();

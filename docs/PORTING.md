@@ -8,9 +8,9 @@ Referencia congelada: `Proyecto_prueba` en `36ffeb5f98f8845d89d6a05dcacb23bd4d23
 |---|---|---|
 | **0** | Estructura del repo, copias de paridad, manifiesto SHA-256, `AGENTS.md`, este documento, CI, repo privado en GitHub. | Hecho |
 | **1** | Monitor en vivo + kill auditado + stubs de seguridad: `ui/bridge.js`, `syspulse-core`, `syspulse-platform`, shell Tauri con CSP estricta y comandos reales, tests. | Hecho |
-| **2** | Motor de diagnóstico en `syspulse-diagnostics`: colectores, normalización, reglas, baseline v2 con migración v1, motor de escaneo, reportes JSON y baselines persistidos y comandos `/api/security/*` reales (salvo `get_report_html`, que responde 501). | Hecho |
-| **3** | UI de diagnóstico completa y límites diferidos: UAC con `--elevated-job`, lock entre procesos, bandeja del sistema, reporte HTML offline y descargas por IPC, render con `textContent`. | Pendiente |
-| **4** | Empaquetado e instalación: activar `bundle`, NSIS/MSI, iconos, firma/versionado, verificaciones en máquina limpia. | Pendiente |
+| **2** | Motor de diagnóstico en `syspulse-diagnostics`: colectores, normalización, reglas, baseline v2 con migración v1, motor de escaneo, reportes JSON y baselines persistidos y comandos `/api/security/*` reales. | Hecho |
+| **3** | UI de diagnóstico completa y límites diferidos: UAC con `--elevated-job`, lock atómico entre procesos, bandeja del sistema, reporte HTML offline con CSP por hash, descargas por IPC (`open_report_html`/`save_report` con `rfd`), render con `textContent`. | Hecho |
+| **4** | Empaquetado e instalación: activar `bundle`, instaladores NSIS/MSI vía GitHub Actions, firma/versionado e íconos finales, verificaciones en máquina limpia. | Pendiente (único hito restante) |
 
 ## Mapa de módulos v1 → Rust
 
@@ -25,14 +25,14 @@ Referencia congelada: `Proyecto_prueba` en `36ffeb5f98f8845d89d6a05dcacb23bd4d23
 | `config.ts` | `crates/syspulse-core/src/config.rs` + `src-tauri/src/state.rs` + `src-tauri/src/paths.rs` | `env_int` con la misma política; TTL inválido → error logueado + fallback 1000; ruta de auditoría `%LOCALAPPDATA%\com.tblendinger.syspulse\logs\audit.log` o `SYSPULSE_AUDIT_LOG`. |
 | `server.ts` | `src-tauri/src/bridge.rs`, `src-tauri/src/commands/*.rs`, `ui/bridge.js` | Sin socket HTTP. El handler de kill de v1 se parte en `KillService::handle` (core) + comando `kill_process`; el resto de rutas son comandos finos con envelope `{ ok, status, body }`. |
 | `http-utils.ts` | `ui/bridge.js` + `crates/syspulse-core/src/kill.rs` | El parseo de método/ruta/JSON pasa a la allowlist del puente; los mensajes de error HTTP se conservan. |
-| `index.ts` | `src-tauri/src/lib.rs` | Arranque: `tracing-subscriber`, `AppState` en `setup`, `generate_handler!` con los 11 comandos. |
+| `index.ts` | `src-tauri/src/lib.rs` + `src-tauri/src/main.rs` | Arranque: `tracing-subscriber`, `AppState` en `setup`, `generate_handler!` con los 13 comandos, bandeja del sistema (`Abrir`/`Salir` y cierre que oculta la ventana `main`) y despacho CLI `--elevated-job` antes de Tauri en `main.rs`. |
 | `logger.ts` | `tracing` + `tracing-subscriber` | Log por stderr (visible con `cargo tauri dev`); el detalle crudo de fallos solo va al log, nunca al payload. |
 | `src/security/**` | `crates/syspulse-diagnostics/src/**` + `src-tauri/src/commands/security.rs` | Ver abajo. |
-| `public/*` | `ui/*` | Copia literal; único cambio: `index.html` carga `/bridge.js` antes de los módulos y `diagnostics.js` desactiva UAC/HTML/descargas hasta el Hito 3. `ui/api-client.js` es idéntico a v1. |
+| `public/*` | `ui/*` | Copia literal; únicos cambios: `index.html` carga `/bridge.js` antes de los módulos, `bridge.js` traduce rutas a IPC y `diagnostics.js` habilita checkboxes UAC y exportación HTML/JSON. `ui/api-client.js` es idéntico a v1. |
 
-### Seguridad (Hito 2)
+### Seguridad (Hitos 2 y 3)
 
-El motor vive en `crates/syspulse-diagnostics/` (dominio, colectores, normalización, reglas, baseline, stores y `ScanManager`) y los adaptadores de sistema en `crates/syspulse-platform/` (`CommandRunner`, `HostInfo`). `src-tauri/src/commands/security.rs` expone los comandos reales con envelope `{ ok, status, body }` y `spawn_blocking`; `get_report_html` sigue respondiendo 501. Mapeo:
+El motor vive en `crates/syspulse-diagnostics/` (dominio, colectores, normalización, reglas, baseline, stores, `ScanManager`, lock entre procesos, elevación y reporte HTML) y los adaptadores de sistema en `crates/syspulse-platform/` (`CommandRunner`, `HostInfo`). `src-tauri/src/commands/security.rs` expone los comandos reales con envelope `{ ok, status, body }` y `spawn_blocking`; `src-tauri/src/elevated.rs` implementa el proveedor UAC y el CLI `--elevated-job`. Mapeo:
 
 | v1 | Rust | Invariantes críticas |
 |---|---|---|
@@ -40,12 +40,12 @@ El motor vive en `crates/syspulse-diagnostics/` (dominio, colectores, normalizac
 | `security/collectors/*`, `normalize.ts`, `platform.ts`, `redact.ts`, `utils.ts` | `collectors/*`, `normalize.rs`, `paths.rs`, `redact.rs`, `util.rs` | Mismos esquemas de datos y redacción; sin comandos shell genéricos desde la UI. |
 | `security/rules/*`, `diff.ts`, `baseline.ts`, `schema.ts` | `rules/*`, `diff.rs`, `baseline.rs`, `schema.rs` | Mismos IDs de regla y severidades; los fixtures de `tests/fixtures/` son la referencia de compatibilidad. |
 | `security/scan-manager.ts`, `engine.ts`, `coverage.ts`, `types.ts`, `profiles.ts` | `scan_manager.rs`, `engine.rs`, `coverage.rs`, `types.rs`, `profiles.rs` | Mismo estado (`running`, `job`, `lastReport`) y cancelación. |
-| `security/process-lock.ts` | Pendiente (Hito 3) | Lock atómico entre procesos con `create_new`, metadata y stale recovery que nunca roba un PID vivo. |
-| `security/elevation.ts`, `elevated-job.ts`, `bin.ts`, `cli.ts` | Pendiente (Hito 3) | UAC y job elevado `--elevated-job`: intercambio sin symlinks verificado sobre el mismo handle; temporal exclusivo con `fsync` y techo 180 s. |
-| `security/report-html.ts` | Pendiente (Hito 3) | HTML offline autocontenido con CSP por hash, escape de todo dato dinámico y descargas por IPC. |
-| `security/security-api.ts` | `src-tauri/src/commands/security.rs` | Tabla de `docs/BRIDGE.md`; `get_report_html` devuelve 501. |
+| `security/process-lock.ts` | `process_lock.rs` + `process_liveness.rs` | Lock atómico entre procesos con `create_new`, metadata y stale recovery que nunca roba un PID vivo; conflicto `409` con `code:"locked"` y `holder`. |
+| `security/elevation.ts`, `elevated-job.ts`, `bin.ts`, `cli.ts` | `elevated_job.rs` (diagnostics) + `src-tauri/src/elevated.rs`, `src-tauri/src/main.rs` | UAC y job elevado `--elevated-job`: rutas confinadas sin symlinks, identidad de archivo verificada sobre el mismo handle, escritura atómica con `fsync`, `ShellExecuteExW("runas")`, techo 180 s y limpieza de directorios huérfanos. |
+| `security/report-html.ts` | `report_html.rs` + `src-tauri/src/commands/security.rs` | HTML offline autocontenido con CSP por hash SHA-256, escape de todo dato dinámico y descargas por IPC (`open_report_html` con `rfd`, `save_report`). |
+| `security/security-api.ts` | `src-tauri/src/commands/security.rs` | Tabla de `docs/BRIDGE.md`. |
 
-Los tests de v1 en `Proyecto_prueba/test/**` (incluidos `test/security/*` y sus fixtures) son la especificación de comportamiento a replicar; las 11 fixtures se validan en `crates/syspulse-diagnostics/tests/fixtures_parity.rs` y `src-tauri/tests/parity.rs`. Pasan al Hito 3: elevación UAC (`--elevated-job`), lock entre procesos, bandeja del sistema, reporte HTML offline y descargas.
+Los tests de v1 en `Proyecto_prueba/test/**` (incluidos `test/security/*` y sus fixtures) son la especificación de comportamiento a replicar; las 11 fixtures se validan en `crates/syspulse-diagnostics/tests/fixtures_parity.rs` y `src-tauri/tests/parity.rs`. El Hito 3 quedó cerrado con lock entre procesos, reporte HTML offline y descargas, elevación UAC y bandeja del sistema; solo resta el Hito 4 (instaladores NSIS/MSI vía GitHub Actions, firma e íconos finales).
 
 ## Diferencias deliberadas con v1
 
@@ -54,6 +54,7 @@ Los tests de v1 en `Proyecto_prueba/test/**` (incluidos `test/security/*` y sus 
 - **Métricas**: `sysinfo` reemplaza PowerShell/CIM. CPU de proceso se divide por la cantidad de CPUs para quedar en 0..100; el warm-up de CPU usa `MINIMUM_CPU_UPDATE_INTERVAL`; discos deduplicados por `fs` y truncados a 4; procesos top 10 por `cpu + mem` excluyendo PID 0 y "System Idle Process".
 - **Kill**: `sysinfo::Process::kill()` devuelve `bool` sin errno; si devuelve `false` se reconsulta existencia para responder `404` o `403`. No hay `unauthorized` (no existe auth de transporte), pero el enum de auditoría conserva el valor `unauthorized` por compatibilidad de esquema.
 - **Configuración**: `PORT`, `HOST`, `SYSPULSE_TOKEN` y `SYSPULSE_ORIGINS` dejan de aplicar. Se conservan `SYSPULSE_METRICS_TTL_MS`, `SYSPULSE_AUDIT_LOG`, `SYSPULSE_AUDIT_MAX_BYTES` y `SYSPULSE_AUDIT_MAX_FILES`.
+- **Bandeja del sistema**: en escritorio cerrar la ventana `main` la oculta en la bandeja (el proceso sigue vivo); el icono de bandeja (feature `tray-icon` de Tauri, solo en Rust sin permisos de frontend) ofrece `Abrir` y `Salir`, y el clic izquierdo reabre la ventana. `capabilities/default.json` sigue en `core:default`.
 
 ## Verificación
 

@@ -196,6 +196,8 @@ fn puente_usa_allowlist_de_comandos_y_no_fetch() {
         "list_reports",
         "get_report_json",
         "get_report_html",
+        "open_report_html",
+        "save_report",
         "start_scan",
         "cancel_scan",
         "list_baselines",
@@ -229,8 +231,8 @@ fn puente_usa_allowlist_de_comandos_y_no_fetch() {
         .expect("lib.rs debe declarar generate_handler![...]");
     assert_eq!(
         handler.matches("commands::").count(),
-        11,
-        "solo los 11 comandos de la allowlist"
+        13,
+        "solo los 13 comandos de la allowlist"
     );
 
     // La UI mantiene la regla de v1: solo api-client.js conoce rutas /api y fetch.

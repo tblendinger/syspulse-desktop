@@ -1,6 +1,6 @@
 //! Orquestación de un escaneo de seguridad. Port de `src/security/engine.ts`
-//! de v1 adaptado al Hito 2: la elevación UAC real se implementa en el Hito 3,
-//! por lo que `elevate = true` degrada explícitamente sin bloquear el escaneo.
+//! de v1: con un `ElevationProvider` inyectado ejecuta la elevación real del
+//! Hito 3; sin proveedor mantiene la degradación explícita del Hito 2.
 
 use chrono::{SecondsFormat, Utc};
 use thiserror::Error;
@@ -14,6 +14,10 @@ use crate::collectors::processes::ProcessesCollector;
 use crate::collectors::surface::SurfaceCollector;
 use crate::coverage::partial_coverage;
 use crate::diff::compare_baseline;
+use crate::elevated_job::{
+    ELEVATED_MODULES, ElevationProvider, create_elevated_job, merge_coverage, merge_persistence,
+    merge_processes,
+};
 use crate::normalize::{
     normalize_integrity_entries, normalize_persistence_entries, normalize_ports,
     normalize_processes, normalize_surface_entries,
@@ -27,9 +31,6 @@ use crate::types::{
     IntegrityEntry, ListeningPort, ModuleId, PersistenceEntry, PrivilegeLevel, ProcessInfo,
     Profile, RuleContext, ScanReport, ScanResult, ScanSnapshot, SurfaceEntry,
 };
-
-/// Módulos que en v1 requieren elevación para ampliar su cobertura.
-const ELEVATED_MODULES: [ModuleId; 2] = [ModuleId::Processes, ModuleId::Persistence];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum ScanError {
@@ -51,6 +52,7 @@ pub struct EngineOptions<'a> {
     pub clock: Option<&'a dyn Fn() -> i64>,
     pub scan_id: Option<&'a str>,
     pub elevate: bool,
+    pub elevation: Option<&'a dyn ElevationProvider>,
     pub cancel: Option<CancelToken>,
 }
 
@@ -66,6 +68,7 @@ impl<'a> EngineOptions<'a> {
             clock: None,
             scan_id: None,
             elevate: false,
+            elevation: None,
             cancel: None,
         }
     }
@@ -107,20 +110,11 @@ fn run_collector<T, C: Collector<T>>(
     result.items
 }
 
-fn apply_degraded_elevation(
-    platform: &str,
+fn mark_elevation_not_applied(
     modules: &[ModuleId],
-    elevation: &mut ElevationInfo,
+    reason: &str,
     coverage: &mut Vec<CoverageEntry>,
 ) {
-    let reason = if platform != "win32" {
-        "Elevación solo disponible en Windows"
-    } else {
-        "Elevación UAC disponible en el Hito 3"
-    };
-    elevation.used = false;
-    elevation.reason = Some(reason.to_string());
-
     for module in ELEVATED_MODULES {
         if !modules.contains(&module) {
             continue;
@@ -138,11 +132,66 @@ fn apply_degraded_elevation(
     }
 }
 
+fn apply_elevation(
+    options: &EngineOptions<'_>,
+    modules: &[ModuleId],
+    scan_id: &str,
+    processes: &mut Vec<ProcessInfo>,
+    persistence: &mut Vec<PersistenceEntry>,
+    elevation: &mut ElevationInfo,
+    coverage: &mut Vec<CoverageEntry>,
+) {
+    if options.platform != "win32" {
+        let reason = "Elevación solo disponible en Windows";
+        elevation.used = false;
+        elevation.reason = Some(reason.to_string());
+        mark_elevation_not_applied(modules, reason, coverage);
+        return;
+    }
+
+    let Some(provider) = options.elevation else {
+        let reason = "Elevación UAC disponible en el Hito 3";
+        elevation.used = false;
+        elevation.reason = Some(reason.to_string());
+        mark_elevation_not_applied(modules, reason, coverage);
+        return;
+    };
+
+    let requested_modules: Vec<ModuleId> = ELEVATED_MODULES
+        .into_iter()
+        .filter(|module| modules.contains(module))
+        .collect();
+    if requested_modules.is_empty() {
+        return;
+    }
+
+    let request = create_elevated_job(scan_id, requested_modules);
+    match provider.elevate(&request, options.cancel.as_ref()) {
+        Ok(payload) => {
+            *processes = merge_processes(std::mem::take(processes), payload.processes);
+            *persistence = merge_persistence(std::mem::take(persistence), payload.persistence);
+            *coverage = merge_coverage(std::mem::take(coverage), payload.coverage);
+            elevation.used = true;
+            elevation.reason = None;
+        }
+        Err(error) => {
+            elevation.used = false;
+            let reason = error.to_string();
+            elevation.reason = Some(reason.clone());
+            mark_elevation_not_applied(modules, &reason, coverage);
+        }
+    }
+}
+
 pub fn run_scan(options: &EngineOptions<'_>) -> Result<ScanResult, ScanError> {
     let clock = options.clock;
     let started_at = now_ms(clock);
     let profile = options.profile;
     let modules = profile_modules(profile);
+    let scan_id = options
+        .scan_id
+        .map(str::to_string)
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
 
     let mut coverage: Vec<CoverageEntry> = Vec::new();
     let mut elevation = ElevationInfo {
@@ -153,7 +202,7 @@ pub fn run_scan(options: &EngineOptions<'_>) -> Result<ScanResult, ScanError> {
 
     check_cancelled(options.cancel.as_ref())?;
 
-    let processes: Vec<ProcessInfo> = if modules.contains(&ModuleId::Processes) {
+    let mut processes: Vec<ProcessInfo> = if modules.contains(&ModuleId::Processes) {
         let context = CollectorContext {
             runner: options.runner,
             platform: options.platform,
@@ -185,7 +234,7 @@ pub fn run_scan(options: &EngineOptions<'_>) -> Result<ScanResult, ScanError> {
     };
     check_cancelled(options.cancel.as_ref())?;
 
-    let persistence: Vec<PersistenceEntry> = if modules.contains(&ModuleId::Persistence) {
+    let mut persistence: Vec<PersistenceEntry> = if modules.contains(&ModuleId::Persistence) {
         let context = CollectorContext {
             runner: options.runner,
             platform: options.platform,
@@ -202,7 +251,15 @@ pub fn run_scan(options: &EngineOptions<'_>) -> Result<ScanResult, ScanError> {
     check_cancelled(options.cancel.as_ref())?;
 
     if elevation.requested {
-        apply_degraded_elevation(options.platform, modules, &mut elevation, &mut coverage);
+        apply_elevation(
+            options,
+            modules,
+            &scan_id,
+            &mut processes,
+            &mut persistence,
+            &mut elevation,
+            &mut coverage,
+        );
     }
 
     check_cancelled(options.cancel.as_ref())?;
@@ -275,10 +332,6 @@ pub fn run_scan(options: &EngineOptions<'_>) -> Result<ScanResult, ScanError> {
     let mut findings: Vec<Finding> = evaluate_rules(&rule_context);
     findings.sort_by_key(|finding| severity_rank(finding.severity));
 
-    let scan_id = options
-        .scan_id
-        .map(str::to_string)
-        .unwrap_or_else(|| Uuid::new_v4().to_string());
     let duration_ms = finished_at.saturating_sub(started_at).max(0) as u64;
 
     let report = ScanReport {

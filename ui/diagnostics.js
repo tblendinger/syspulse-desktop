@@ -8,8 +8,6 @@ import {
   startScan,
 } from './api-client.js';
 
-const ELEVATION_NOTICE = 'Elevación UAC disponible en el Hito 3';
-const REPORT_EXPORT_NOTICE = 'Reporte HTML y descarga disponibles en el Hito 3';
 const POLL_MS = 2000;
 const MAX_POLL_RETRIES = 2;
 const SEVERITIES = ['critica', 'alta', 'media', 'baja', 'info'];
@@ -88,31 +86,70 @@ function option(value, label) {
   return node;
 }
 
-function disabledButton(label, notice, className = '') {
+function actionButton(label, className, onClick) {
   const button = document.createElement('button');
   button.type = 'button';
-  button.disabled = true;
   button.textContent = label;
-  button.title = notice;
-  button.setAttribute('aria-label', `${label}: ${notice}`);
   if (className) button.className = className;
+  button.addEventListener('click', onClick);
   return button;
 }
 
-function disableElevationCheckbox(checkbox) {
-  if (!checkbox) return;
-  checkbox.checked = false;
-  checkbox.disabled = true;
-  checkbox.title = ELEVATION_NOTICE;
+function reportBridge() {
+  const reports = window.syspulse && window.syspulse.reports;
+  if (
+    !reports ||
+    typeof reports.openHtml !== 'function' ||
+    typeof reports.save !== 'function'
+  ) {
+    return null;
+  }
+  return reports;
+}
 
-  const note = document.createElement('span');
-  note.className = 'muted stage3-note';
-  note.textContent = ELEVATION_NOTICE;
-  const container = checkbox.closest('label') ?? checkbox.parentElement;
-  if (container) {
-    container.append(note);
-  } else {
-    checkbox.insertAdjacentElement('afterend', note);
+function responseErrorMessage(response) {
+  const message = response?.body?.error ?? 'Error desconocido';
+  return `${response?.status ?? 'ERROR'}: ${message}`;
+}
+
+async function openReportHtml(reportId) {
+  const reports = reportBridge();
+  if (!reports) {
+    showJobError('Abrir el reporte HTML solo está disponible en la aplicación de escritorio.');
+    return;
+  }
+  try {
+    const response = await reports.openHtml(reportId);
+    if (!response?.ok) {
+      showJobError(`No se pudo abrir el reporte HTML. ${responseErrorMessage(response)}`);
+      return;
+    }
+    setJobMessage('Reporte HTML abierto.');
+  } catch (error) {
+    showJobError(`No se pudo abrir el reporte HTML. ${describeError(error)}`);
+  }
+}
+
+async function saveReportFile(reportId, format) {
+  const reports = reportBridge();
+  if (!reports) {
+    showJobError('La descarga de reportes solo está disponible en la aplicación de escritorio.');
+    return;
+  }
+  try {
+    const response = await reports.save(reportId, format);
+    if (!response?.ok) {
+      showJobError(`No se pudo guardar el reporte. ${responseErrorMessage(response)}`);
+      return;
+    }
+    if (response.body?.cancelled) {
+      setJobMessage('Guardado cancelado.');
+      return;
+    }
+    const path = response.body?.path;
+    setJobMessage(path ? `Reporte guardado en ${path}` : 'Reporte guardado.');
+  } catch (error) {
+    showJobError(`No se pudo guardar el reporte. ${describeError(error)}`);
   }
 }
 
@@ -143,6 +180,8 @@ function setBusy(busy) {
     el.baselineButton,
     el.profile,
     el.baseline,
+    el.elevate,
+    el.baselineElevate,
     el.baselineName,
     el.baselineProfile,
     el.overwrite,
@@ -283,9 +322,9 @@ function renderHistoryRow(report) {
 
   const actions = document.createElement('div');
   actions.className = 'history-actions';
-  const html = disabledButton('html', REPORT_EXPORT_NOTICE);
-  const json = disabledButton('json', REPORT_EXPORT_NOTICE);
-  actions.append(html, json, createStage3Note(REPORT_EXPORT_NOTICE));
+  const html = actionButton('html', '', () => saveReportFile(report.id, 'html'));
+  const json = actionButton('json', '', () => saveReportFile(report.id, 'json'));
+  actions.append(html, json);
   row.append(open, actions);
   if (state.lastReport?.scanId === report.id) row.classList.add('active');
   return row;
@@ -380,23 +419,20 @@ function renderCoverage(report) {
   );
 }
 
-function createStage3Note(text) {
-  const note = document.createElement('span');
-  note.className = 'muted stage3-note';
-  note.textContent = text;
-  return note;
-}
-
 function renderExport() {
-  const open = disabledButton('Ver HTML', REPORT_EXPORT_NOTICE, 'link-btn');
-  const html = disabledButton('Descargar HTML', REPORT_EXPORT_NOTICE, 'link-btn');
-  const json = disabledButton('Descargar JSON', REPORT_EXPORT_NOTICE, 'link-btn');
-  el.export.replaceChildren(
-    open,
-    html,
-    json,
-    createStage3Note(REPORT_EXPORT_NOTICE),
+  const reportId = state.lastReport?.scanId;
+  if (!reportId) {
+    el.export.replaceChildren();
+    return;
+  }
+  const open = actionButton('Ver HTML', 'link-btn', () => openReportHtml(reportId));
+  const html = actionButton('Descargar HTML', 'link-btn', () =>
+    saveReportFile(reportId, 'html'),
   );
+  const json = actionButton('Descargar JSON', 'link-btn', () =>
+    saveReportFile(reportId, 'json'),
+  );
+  el.export.replaceChildren(open, html, json);
 }
 
 function findingMatches(finding, severity, module, term) {
@@ -542,14 +578,14 @@ async function startJob(kind) {
     if (kind === 'baseline') {
       const payload = {
         profile: el.baselineProfile.value,
-        elevate: false,
+        elevate: Boolean(el.baselineElevate?.checked),
         overwrite: el.overwrite.checked,
       };
       const name = el.baselineName.value.trim();
       if (name) payload.name = name;
       response = await createBaseline(payload);
     } else {
-      const payload = { profile: el.profile.value, elevate: false };
+      const payload = { profile: el.profile.value, elevate: Boolean(el.elevate?.checked) };
       if (el.baseline.value) payload.baseline = el.baseline.value;
       response = await startScan(payload);
     }
@@ -597,8 +633,6 @@ function bindEvents() {
 }
 
 async function init() {
-  disableElevationCheckbox(el.elevate);
-  disableElevationCheckbox(el.baselineElevate);
   bindEvents();
   await Promise.allSettled([loadBaselines(), loadReports()]);
 

@@ -1,23 +1,28 @@
 //! Comandos de `/api/security/*`: envuelven `ReportStore`, `BaselineStore` y
 //! `ScanManager` en `spawn_blocking` y replican códigos y cuerpos de v1.
 
-use std::io;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Map, Value, json};
 use syspulse_diagnostics::baseline::BaselineError;
 use syspulse_diagnostics::baseline_store::{BaselineStore, BaselineStoreError};
+use syspulse_diagnostics::report_html::render_report_html;
 use syspulse_diagnostics::report_store::{ReportStore, ReportStoreError};
 use syspulse_diagnostics::scan_manager::{
     ScanManager, ScanManagerError, StartJobRequest, StartJobResult,
 };
-use syspulse_diagnostics::types::Profile;
+use syspulse_diagnostics::types::{Profile, ScanReport};
 use tauri::State;
 
 use crate::bridge::BridgeResponse;
 use crate::state::AppState;
 
 const INVALID_REPORT_ID: &str = "ID de reporte inválido";
+const INVALID_FORMAT: &str = "format debe ser html o json";
 const INVALID_BASELINE_NAME: &str = "Nombre de baseline inválido";
 const INVALID_LIMIT: &str = "limit debe ser un entero entre 1 y 100";
 const INVALID_PROFILE: &str = "profile debe ser quick o full";
@@ -27,8 +32,12 @@ const REPORT_NOT_FOUND: &str = "Reporte no encontrado";
 const BASELINE_NOT_FOUND: &str = "Baseline no encontrado";
 const NO_ACTIVE_SCAN: &str = "No hay un diagnóstico en curso";
 const BUSY_ERROR: &str = "Ya hay un escaneo en curso";
+const LOCKED_ERROR: &str = "Ya hay otro proceso ejecutando un trabajo de seguridad";
 const BASELINE_EXISTS_ERROR: &str = "El baseline ya existe";
-const HTML_NOT_READY: &str = "La exportación HTML estará disponible en el Hito 3";
+#[cfg(windows)]
+const HTML_OPEN_ERROR: &str = "No se pudo abrir el reporte HTML";
+#[cfg(not(windows))]
+const HTML_OPEN_UNSUPPORTED: &str = "Abrir el reporte HTML solo está disponible en Windows";
 
 /// UUID estricto (`8-4-4-4-12` hexadecimal), igual que `REPORT_ID_PATTERN` de v1.
 fn is_valid_report_id(value: &str) -> bool {
@@ -158,6 +167,198 @@ fn report_json_response(reports: &ReportStore, id: &str) -> BridgeResponse {
     }
 }
 
+fn load_report_for_export(reports: &ReportStore, id: &str) -> Result<ScanReport, BridgeResponse> {
+    if !is_valid_report_id(id) {
+        return Err(BridgeResponse::error(400, INVALID_REPORT_ID));
+    }
+    match reports.read(id) {
+        Ok(report) => Ok(report),
+        Err(error) if is_report_not_found(&error) => {
+            Err(BridgeResponse::error(404, REPORT_NOT_FOUND))
+        }
+        Err(error) => {
+            tracing::error!(error = %error, "No se pudo leer el reporte");
+            Err(BridgeResponse::internal_error())
+        }
+    }
+}
+
+fn report_html_response(reports: &ReportStore, id: &str) -> BridgeResponse {
+    let report = match load_report_for_export(reports, id) {
+        Ok(report) => report,
+        Err(response) => return response,
+    };
+    BridgeResponse::json(200, Value::String(render_report_html(&report)))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SaveReportFormat {
+    Html,
+    Json,
+}
+
+fn parse_save_format(value: &str) -> Option<SaveReportFormat> {
+    match value {
+        "html" => Some(SaveReportFormat::Html),
+        "json" => Some(SaveReportFormat::Json),
+        _ => None,
+    }
+}
+
+fn save_report_content(report: &ScanReport, format: SaveReportFormat) -> Result<String, String> {
+    match format {
+        SaveReportFormat::Html => Ok(render_report_html(report)),
+        SaveReportFormat::Json => serde_json::to_string_pretty(report)
+            .map(|mut text| {
+                text.push('\n');
+                text
+            })
+            .map_err(|error| error.to_string()),
+    }
+}
+
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn write_file_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("report");
+    let temp_path = parent.join(format!(
+        ".{file_name}.{}.{}.tmp",
+        std::process::id(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+
+    let result = (|| -> io::Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temp_path, path)?;
+        Ok(())
+    })();
+
+    if result.is_err() {
+        let _ = fs::remove_file(&temp_path);
+    }
+    result
+}
+
+#[cfg(windows)]
+fn open_with_shell(path: &Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let file: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let operation: Vec<u16> = "open".encode_utf16().chain([0]).collect();
+    // SAFETY: ambos punteros apuntan a cadenas UTF-16 terminadas en NUL y
+    // viven durante la llamada; el resto de parámetros opcionales es nulo.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            operation.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if result as isize > 32 {
+        Ok(())
+    } else {
+        Err(format!("ShellExecuteW devolvió {}", result as isize))
+    }
+}
+
+fn open_report_html_response(reports: &ReportStore, data_dir: &Path, id: &str) -> BridgeResponse {
+    let report = match load_report_for_export(reports, id) {
+        Ok(report) => report,
+        Err(response) => return response,
+    };
+    let html = render_report_html(&report);
+    let preview_path = data_dir.join("html-preview").join(format!("{id}.html"));
+    if let Err(error) = write_file_atomic(&preview_path, html.as_bytes()) {
+        tracing::error!(error = %error, "No se pudo escribir la vista previa HTML");
+        return BridgeResponse::internal_error();
+    }
+
+    #[cfg(windows)]
+    {
+        match open_with_shell(&preview_path) {
+            Ok(()) => BridgeResponse::json(200, json!({ "ok": true, "opened": true, "id": id })),
+            Err(error) => {
+                tracing::error!(error = %error, "No se pudo abrir el reporte HTML");
+                BridgeResponse::error(500, HTML_OPEN_ERROR)
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        BridgeResponse::error(501, HTML_OPEN_UNSUPPORTED)
+    }
+}
+
+fn save_report_response(reports: &ReportStore, id: &str, format: &str) -> BridgeResponse {
+    if !is_valid_report_id(id) {
+        return BridgeResponse::error(400, INVALID_REPORT_ID);
+    }
+    let Some(format) = parse_save_format(format) else {
+        return BridgeResponse::error(400, INVALID_FORMAT);
+    };
+    let report = match load_report_for_export(reports, id) {
+        Ok(report) => report,
+        Err(response) => return response,
+    };
+    let content = match save_report_content(&report, format) {
+        Ok(content) => content,
+        Err(error) => {
+            tracing::error!(error = %error, "No se pudo serializar el reporte");
+            return BridgeResponse::internal_error();
+        }
+    };
+    let (filter_name, extension, default_name) = match format {
+        SaveReportFormat::Html => ("Informe HTML", "html", format!("syspulse-{id}.html")),
+        SaveReportFormat::Json => ("JSON", "json", format!("syspulse-{id}.json")),
+    };
+    let Some(path) = rfd::FileDialog::new()
+        .set_title("Guardar reporte SysPulse")
+        .set_file_name(&default_name)
+        .add_filter(filter_name, &[extension])
+        .save_file()
+    else {
+        return BridgeResponse::json(
+            200,
+            json!({ "ok": true, "saved": false, "cancelled": true }),
+        );
+    };
+    match write_file_atomic(&path, content.as_bytes()) {
+        Ok(()) => BridgeResponse::json(
+            200,
+            json!({
+                "ok": true,
+                "saved": true,
+                "cancelled": false,
+                "path": path.to_string_lossy(),
+            }),
+        ),
+        Err(error) => {
+            tracing::error!(error = %error, "No se pudo guardar el reporte");
+            BridgeResponse::internal_error()
+        }
+    }
+}
+
 fn start_result_response(result: Result<StartJobResult, ScanManagerError>) -> BridgeResponse {
     match result {
         Ok(StartJobResult::Accepted(job)) => BridgeResponse::json(
@@ -186,6 +387,15 @@ fn start_result_response(result: Result<StartJobResult, ScanManagerError>) -> Br
                 "ok": false,
                 "error": BASELINE_EXISTS_ERROR,
                 "baseline": name,
+            }),
+        ),
+        Err(ScanManagerError::Locked { holder }) => BridgeResponse::json(
+            409,
+            json!({
+                "ok": false,
+                "error": LOCKED_ERROR,
+                "code": "locked",
+                "holder": holder,
             }),
         ),
         Err(error) => {
@@ -355,11 +565,32 @@ pub async fn get_report_json(
 }
 
 #[tauri::command]
-pub fn get_report_html(id: String) -> BridgeResponse {
-    if !is_valid_report_id(&id) {
-        return BridgeResponse::error(400, INVALID_REPORT_ID);
-    }
-    BridgeResponse::error(501, HTML_NOT_READY)
+pub async fn get_report_html(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<BridgeResponse, String> {
+    let reports = Arc::clone(&state.reports);
+    Ok(blocking_response(move || report_html_response(&reports, &id)).await)
+}
+
+#[tauri::command]
+pub async fn open_report_html(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<BridgeResponse, String> {
+    let reports = Arc::clone(&state.reports);
+    let data_dir = state.data_dir.clone();
+    Ok(blocking_response(move || open_report_html_response(&reports, &data_dir, &id)).await)
+}
+
+#[tauri::command]
+pub async fn save_report(
+    state: State<'_, AppState>,
+    id: String,
+    format: String,
+) -> Result<BridgeResponse, String> {
+    let reports = Arc::clone(&state.reports);
+    Ok(blocking_response(move || save_report_response(&reports, &id, &format)).await)
 }
 
 #[tauri::command]
@@ -437,6 +668,27 @@ mod tests {
         assert!(!is_valid_baseline_name("a\\b"));
         assert!(!is_valid_baseline_name(&"a".repeat(65)));
         assert!(!is_valid_baseline_name("nombre\0"));
+    }
+
+    #[test]
+    fn locked_responde_409_con_codigo_y_holder() {
+        let holder = syspulse_diagnostics::process_lock::ProcessLockMetadata {
+            version: 1,
+            pid: 4242,
+            started_at: "2026-12-27T00:00:00.000Z".to_string(),
+            owner: "otro@host".to_string(),
+            mode: syspulse_diagnostics::process_lock::LockMode::Scan,
+            command: "scan".to_string(),
+            token: "token-ajeno".to_string(),
+        };
+        let response = start_result_response(Err(ScanManagerError::Locked {
+            holder: Some(holder),
+        }));
+        assert_eq!(response.status, 409);
+        assert!(!response.ok);
+        assert_eq!(response.body["code"], json!("locked"));
+        assert_eq!(response.body["holder"]["pid"], json!(4242));
+        assert_eq!(response.body["holder"]["token"], json!("token-ajeno"));
     }
 
     #[test]
@@ -544,9 +796,112 @@ mod tests {
         assert_eq!(bad_overwrite.status, 400);
         assert_eq!(bad_overwrite.body["error"], json!(INVALID_OVERWRITE));
 
-        assert_eq!(get_report_html("nope".into()).status, 400);
-        let html = get_report_html("123e4567-e89b-12d3-a456-426614174000".into());
-        assert_eq!(html.status, 501);
-        assert_eq!(html.body["error"], json!(HTML_NOT_READY));
+        assert_eq!(report_html_response(&reports, "nope").status, 400);
+        let missing_html = report_html_response(&reports, "123e4567-e89b-12d3-a456-426614174000");
+        assert_eq!(missing_html.status, 404);
+        assert_eq!(missing_html.body["error"], json!(REPORT_NOT_FOUND));
+    }
+
+    const REPORT_ID: &str = "123e4567-e89b-12d3-a456-426614174000";
+
+    fn sample_report(id: &str) -> ScanReport {
+        serde_json::from_value(json!({
+            "schemaVersion": 1,
+            "scanId": id,
+            "timestamp": "2026-12-27T00:00:00.000Z",
+            "host": {
+                "name": "PC-LAB",
+                "user": "ana",
+                "domain": null,
+                "platform": "win32",
+                "release": "10.0"
+            },
+            "profile": "quick",
+            "elevation": { "requested": false, "used": false, "reason": null },
+            "durationMs": 1000,
+            "coverage": [],
+            "findings": [],
+            "diff": null
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn get_report_html_responde_200_400_y_404() {
+        let dir = tempdir().unwrap();
+        let reports = ReportStore::new(dir.path().join("reports"), noop_warn());
+        reports.save(&sample_report(REPORT_ID)).unwrap();
+
+        let ok = report_html_response(&reports, REPORT_ID);
+        assert_eq!(ok.status, 200);
+        assert!(ok.ok);
+        let html = ok.body.as_str().expect("el cuerpo debe ser el HTML");
+        assert!(html.contains("<!doctype html>"));
+        assert!(html.contains(REPORT_ID));
+        assert!(html.contains("Content-Security-Policy"));
+        assert!(!html.contains("unsafe-inline"));
+
+        let bad_id = report_html_response(&reports, "../escape");
+        assert_eq!(bad_id.status, 400);
+        assert_eq!(bad_id.body["error"], json!(INVALID_REPORT_ID));
+
+        let missing = report_html_response(&reports, "00000000-0000-0000-0000-000000000000");
+        assert_eq!(missing.status, 404);
+        assert_eq!(missing.body["error"], json!(REPORT_NOT_FOUND));
+    }
+
+    #[test]
+    fn valida_uuid_y_formato_en_open_y_save() {
+        let dir = tempdir().unwrap();
+        let reports = ReportStore::new(dir.path().join("reports"), noop_warn());
+        reports.save(&sample_report(REPORT_ID)).unwrap();
+
+        let bad_open = open_report_html_response(&reports, dir.path(), "nope");
+        assert_eq!(bad_open.status, 400);
+        assert_eq!(bad_open.body["error"], json!(INVALID_REPORT_ID));
+
+        let missing_open =
+            open_report_html_response(&reports, dir.path(), "00000000-0000-0000-0000-000000000000");
+        assert_eq!(missing_open.status, 404);
+        assert_eq!(missing_open.body["error"], json!(REPORT_NOT_FOUND));
+        assert!(!dir.path().join("html-preview").exists());
+
+        let bad_save_id = save_report_response(&reports, "nope", "html");
+        assert_eq!(bad_save_id.status, 400);
+        assert_eq!(bad_save_id.body["error"], json!(INVALID_REPORT_ID));
+
+        for invalid in ["", "pdf", "HTML", "html5"] {
+            let bad_format = save_report_response(&reports, REPORT_ID, invalid);
+            assert_eq!(bad_format.status, 400);
+            assert_eq!(bad_format.body["error"], json!(INVALID_FORMAT));
+        }
+
+        let missing_save =
+            save_report_response(&reports, "00000000-0000-0000-0000-000000000000", "json");
+        assert_eq!(missing_save.status, 404);
+        assert_eq!(missing_save.body["error"], json!(REPORT_NOT_FOUND));
+
+        assert_eq!(parse_save_format("html"), Some(SaveReportFormat::Html));
+        assert_eq!(parse_save_format("json"), Some(SaveReportFormat::Json));
+        assert_eq!(parse_save_format("xml"), None);
+
+        let html = save_report_content(&sample_report(REPORT_ID), SaveReportFormat::Html).unwrap();
+        assert!(html.starts_with("<!doctype html>"));
+        let json_text =
+            save_report_content(&sample_report(REPORT_ID), SaveReportFormat::Json).unwrap();
+        let parsed: Value = serde_json::from_str(&json_text).unwrap();
+        assert_eq!(parsed["scanId"], json!(REPORT_ID));
+    }
+
+    #[test]
+    fn escritura_atomica_reemplaza_y_no_deja_temporales() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("html-preview").join("vista.html");
+        write_file_atomic(&path, b"primero").unwrap();
+        write_file_atomic(&path, b"segundo").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"segundo");
+
+        let entries = std::fs::read_dir(path.parent().unwrap()).unwrap().count();
+        assert_eq!(entries, 1);
     }
 }

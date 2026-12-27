@@ -1,11 +1,11 @@
 //! Gestor de trabajos de seguridad: single-flight en proceso, cancelación
 //! cooperativa, timeout global y persistencia de baseline/reporte.
 //!
-//! Réplica de `src/security/scan-manager.ts` de v1. El lock entre procesos
-//! (archivo de lock con recuperación de stale) y la elevación UAC real se
-//! implementan en el Hito 3; aquí el single-flight es únicamente en proceso y
-//! no se agregan dependencias de locks.
+//! Réplica de `src/security/scan-manager.ts` de v1: single-flight en proceso,
+//! lock entre procesos (`security.lock`), cancelación cooperativa, timeout
+//! global y persistencia de baseline/reporte.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -18,6 +18,10 @@ use uuid::Uuid;
 use crate::baseline::create_baseline;
 use crate::baseline_store::{BaselineStore, BaselineStoreError};
 use crate::engine::{EngineOptions, run_scan};
+use crate::process_lock::{
+    AcquireLockResult, LockMode, ProcessLock, ProcessLockConfig, ProcessLockMetadata,
+    acquire_process_lock,
+};
 use crate::report_store::ReportStore;
 use crate::runner::{CancelReason, CancelToken, CommandRunner};
 use crate::types::{Baseline, HostInfo, Profile, ScanResult};
@@ -162,14 +166,12 @@ pub struct ScanExecutionRequest {
 pub type ScanExecutor =
     Arc<dyn Fn(ScanExecutionRequest) -> Result<ScanResult, String> + Send + Sync>;
 
-/// Ejecutor por defecto sobre `run_scan`: captura el runner y el host del
-/// adaptador de plataforma y completa `EngineOptions` con cada solicitud.
-pub fn engine_executor(
+fn build_engine_executor(
     runner: Arc<dyn CommandRunner>,
     host: HostInfo,
-    platform: impl Into<String>,
+    platform: String,
+    elevation: Option<Arc<dyn crate::elevated_job::ElevationProvider>>,
 ) -> ScanExecutor {
-    let platform = platform.into();
     Arc::new(move |request: ScanExecutionRequest| {
         let mut options = EngineOptions::new(runner.as_ref(), &host, &platform);
         options.profile = request.profile;
@@ -177,10 +179,38 @@ pub fn engine_executor(
         options.baseline_path = request.baseline_path.as_deref();
         options.scan_id = Some(request.job_id.as_str());
         options.elevate = request.elevate;
+        options.elevation = elevation.as_deref();
         options.cancel = Some(request.cancel.clone());
         options.clock = Some(request.now.as_ref());
         run_scan(&options).map_err(|error| error.to_string())
     })
+}
+
+/// Ejecutor por defecto sobre `run_scan`: captura el runner y el host del
+/// adaptador de plataforma y completa `EngineOptions` con cada solicitud.
+pub fn engine_executor(
+    runner: Arc<dyn CommandRunner>,
+    host: HostInfo,
+    platform: impl Into<String>,
+) -> ScanExecutor {
+    build_engine_executor(runner, host, platform.into(), None)
+}
+
+/// Variante de `engine_executor` con proveedor de elevación UAC inyectado
+/// (el adaptador real vive en el shell Tauri).
+pub fn engine_executor_with_elevation(
+    runner: Arc<dyn CommandRunner>,
+    host: HostInfo,
+    platform: impl Into<String>,
+    elevation: Arc<dyn crate::elevated_job::ElevationProvider>,
+) -> ScanExecutor {
+    build_engine_executor(runner, host, platform.into(), Some(elevation))
+}
+
+#[derive(Clone)]
+pub struct ScanLockOptions {
+    pub path: PathBuf,
+    pub config: ProcessLockConfig,
 }
 
 pub struct ScanManagerOptions {
@@ -188,6 +218,7 @@ pub struct ScanManagerOptions {
     pub now: Arc<dyn Fn() -> i64 + Send + Sync>,
     pub timeouts: ScanTimeouts,
     pub warn: WarnCallback,
+    pub lock: Option<ScanLockOptions>,
 }
 
 impl ScanManagerOptions {
@@ -197,7 +228,20 @@ impl ScanManagerOptions {
             now: Arc::new(|| Utc::now().timestamp_millis()),
             timeouts: ScanTimeouts::default(),
             warn: default_warn(),
+            lock: None,
         }
+    }
+
+    pub fn with_process_lock(
+        mut self,
+        path: impl Into<PathBuf>,
+        config: ProcessLockConfig,
+    ) -> Self {
+        self.lock = Some(ScanLockOptions {
+            path: path.into(),
+            config,
+        });
+        self
     }
 
     pub fn with_now(mut self, now: Arc<dyn Fn() -> i64 + Send + Sync>) -> Self {
@@ -220,6 +264,10 @@ impl ScanManagerOptions {
 pub enum ScanManagerError {
     #[error(transparent)]
     BaselineStore(#[from] BaselineStoreError),
+    #[error("Ya hay otro proceso ejecutando un trabajo de seguridad")]
+    Locked { holder: Option<ProcessLockMetadata> },
+    #[error("No se pudo adquirir el lock entre procesos: {0}")]
+    Lock(String),
 }
 
 struct ActiveJob {
@@ -248,6 +296,7 @@ pub struct ScanManager {
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
     timeouts: ScanTimeouts,
     warn: WarnCallback,
+    lock: Option<ScanLockOptions>,
     state: Arc<Mutex<ManagerState>>,
 }
 
@@ -264,6 +313,7 @@ impl ScanManager {
             now: options.now,
             timeouts: options.timeouts,
             warn: options.warn,
+            lock: options.lock,
             state: Arc::new(Mutex::new(ManagerState::default())),
         }
     }
@@ -325,6 +375,30 @@ impl ScanManager {
                 name: name.to_string(),
             });
         }
+
+        let lock = match &self.lock {
+            Some(lock_options) => {
+                let mode = match request.kind {
+                    SecurityJobKind::Scan => LockMode::Scan,
+                    SecurityJobKind::Baseline => LockMode::Baseline,
+                };
+                match acquire_process_lock(
+                    &lock_options.path,
+                    mode,
+                    request.kind.as_str(),
+                    &lock_options.config,
+                ) {
+                    AcquireLockResult::Acquired(lock) => Some(lock),
+                    AcquireLockResult::Busy { holder } => {
+                        return Err(ScanManagerError::Locked { holder });
+                    }
+                    AcquireLockResult::Error(message) => {
+                        return Err(ScanManagerError::Lock(message));
+                    }
+                }
+            }
+            None => None,
+        };
 
         let job = SecurityJob {
             id: Uuid::new_v4().to_string(),
@@ -400,7 +474,7 @@ impl ScanManager {
             let worker_cancel = cancel;
             let worker_finished = Arc::clone(&finished);
             thread::spawn(move || {
-                worker.run_job(request, worker_job_id, worker_cancel, worker_finished);
+                worker.run_job(request, worker_job_id, worker_cancel, worker_finished, lock);
             });
         }
 
@@ -413,6 +487,7 @@ impl ScanManager {
         job_id: String,
         cancel: CancelToken,
         finished: Arc<(Mutex<bool>, Condvar)>,
+        _lock: Option<ProcessLock>,
     ) {
         let execution = ScanExecutionRequest {
             job_id: job_id.clone(),
