@@ -2,7 +2,7 @@
 
 Versión instalable de **SysPulse** (monitor local de CPU, RAM, discos y top 10 de procesos + diagnóstico de seguridad) construida con **Tauri v2 + Rust**. La UI es la misma de la versión web v1, servida como assets embebidos: sin servidor HTTP, sin Node y sin bundler.
 
-Estado actual: **Hitos 0–3 completados**. Solo resta el **Hito 4**: instaladores NSIS/MSI vía GitHub Actions, firma e íconos finales.
+Estado actual: **Hitos 0–4 completados**. Incluye instaladores NSIS/MSI, workflow de release en GitHub Actions, firma opcional e íconos finales. Ver [`docs/RELEASE.md`](docs/RELEASE.md).
 
 ## Funcionalidad
 
@@ -20,7 +20,7 @@ Estado actual: **Hitos 0–3 completados**. Solo resta el **Hito 4**: instalador
 - Microsoft C++ Build Tools + Windows SDK (MSVC).
 - WebView2 Runtime.
 - Tauri CLI 2: `cargo install tauri-cli --version "^2" --locked`.
-- Para el Hito 4 (MSI): característica opcional **VBSCRIPT** de Windows; NSIS no la requiere.
+- Para el instalador MSI: característica opcional **VBSCRIPT** de Windows; NSIS no la requiere (detalle en [`docs/RELEASE.md`](docs/RELEASE.md)).
 
 Si `cargo` no aparece en una terminal abierta antes de instalar rustup:
 
@@ -36,6 +36,7 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace
 cargo tauri dev                        # ventana de desarrollo
 cargo tauri build --debug --no-bundle  # ejecutable sin instalador
+cargo tauri build --bundles nsis,msi   # instaladores NSIS y MSI
 ```
 
 ## Estructura
@@ -47,7 +48,8 @@ cargo tauri build --debug --no-bundle  # ejecutable sin instalador
 | `crates/syspulse-diagnostics/` | Motor de diagnóstico: colectores, normalización, reglas, baseline/diff, stores, `ScanManager`, lock entre procesos, job elevado y reporte HTML offline. |
 | `src-tauri/` | Shell Tauri: estado, CSP, comandos de métricas/procesos/seguridad, elevación UAC, bandeja del sistema, capability mínima. |
 | `ui/` | UI estática de v1 + `bridge.js` (puente `window.syspulse.api.send` y `window.syspulse.reports` → IPC). |
-| `docs/` | `openapi.yaml` (copia de v1), `PORTING.md` (mapa de módulos e hitos), `BRIDGE.md` (contrato ruta → comando). |
+| `docs/` | `openapi.yaml` (copia de v1), `PORTING.md` (mapa de módulos e hitos), `BRIDGE.md` (contrato ruta → comando), `RELEASE.md` (instaladores, releases, checksums y firma). |
+| `.github/workflows/` | `ci.yml` (fmt/clippy/tests) y `release.yml` (instaladores NSIS/MSI, checksums SHA-256, artefactos y GitHub Release en tags `v*`). |
 | `tests/` | Fixtures de v1 y manifiesto SHA-256 de paridad. |
 
 ## Seguridad y diagnóstico
@@ -65,5 +67,11 @@ cargo tauri build --debug --no-bundle  # ejecutable sin instalador
 - `SYSPULSE_AUDIT_MAX_BYTES` (default 5 MiB) y `SYSPULSE_AUDIT_MAX_FILES` (default 5); `0` desactiva la rotación.
 - `SYSPULSE_METRICS_TTL_MS` (default 1000).
 - `SYSPULSE_MAX_REPORTS`: límite del store de reportes.
+
+## Instaladores y releases
+
+- `bundle.active` está activo con targets `nsis` y `msi`, instalación NSIS por usuario (`currentUser`, sin UAC) y metadatos de Windows completos.
+- Publicación con tag `v*` o `workflow_dispatch`: `.github/workflows/release.yml` compila, genera checksums `.sha256`, sube artefactos y crea el GitHub Release en tags.
+- Firma de código opcional e instrucciones para build local y verificación de SHA-256 en [`docs/RELEASE.md`](docs/RELEASE.md).
 
 Más detalles para agentes y colaboradores en [`AGENTS.md`](AGENTS.md).

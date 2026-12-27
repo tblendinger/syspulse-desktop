@@ -1,0 +1,115 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  WIN_CERT_PFX_BASE64: ${{ secrets.WIN_CERT_PFX_BASE64 }}
+  WIN_CERT_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
+
+jobs:
+  windows-release:
+    name: fmt + clippy + test + instaladores (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain Rust (MSVC, según rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain
+          rustc --version --verbose
+          cargo --version
+
+      - name: Cache de Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-release-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-release-
+            ${{ runner.os }}-cargo-
+
+      - name: rustfmt
+        run: cargo fmt --all -- --check
+
+      - name: clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      - name: tests
+        run: cargo test --workspace --locked
+
+      - name: Instalar Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Importar certificado de firma opcional
+        if: ${{ env.WIN_CERT_PFX_BASE64 != '' }}
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WIN_CERT_PFX_BASE64))
+          $pwd = ConvertTo-SecureString $env:WIN_CERT_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $pwd
+          "WIN_CERT_THUMBPRINT=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+
+      - name: Build de instaladores (NSIS + MSI)
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY -ErrorAction SilentlyContinue
+            Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+          }
+          $config = @()
+          if (-not [string]::IsNullOrWhiteSpace($env:WIN_CERT_THUMBPRINT)) {
+            $override = @{ bundle = @{ windows = @{ certificateThumbprint = $env:WIN_CERT_THUMBPRINT } } } | ConvertTo-Json -Compress
+            $config = @('--config', $override)
+          }
+          cargo tauri build --bundles nsis,msi @config
+
+      - name: Checksums SHA-256
+        shell: pwsh
+        run: |
+          $out = 'release-artifacts'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $installers = Get-ChildItem -Path 'target/release/bundle' -Recurse -File |
+            Where-Object { $_.Extension -in '.exe', '.msi' -and $_.FullName -match '\\(nsis|msi)\\' }
+          if (-not $installers) {
+            throw 'No se encontraron instaladores en target/release/bundle'
+          }
+          foreach ($file in $installers) {
+            $hash = (Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            Copy-Item -Path $file.FullName -Destination (Join-Path $out $file.Name) -Force
+            "$hash  $($file.Name)" | Set-Content -Path (Join-Path $out "$($file.Name).sha256") -Encoding ascii
+          }
+          Get-ChildItem $out | Select-Object Name, Length
+
+      - name: Subir artefactos
+        uses: actions/upload-artifact@v4
+        with:
+          name: syspulse-windows-installers
+          path: release-artifacts/*
+          if-no-files-found: error
+
+      - name: Publicar GitHub Release (tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-artifacts/*
+          generate_release_notes: true

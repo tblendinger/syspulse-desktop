@@ -64,8 +64,17 @@ fn identificador_ventana_y_frontend_estatico() {
 
     assert_eq!(
         config["bundle"]["active"],
-        Value::Bool(false),
-        "el empaquetado se activa en el Hito 4"
+        Value::Bool(true),
+        "el empaquetado está activo desde el Hito 4"
+    );
+    let targets = config["bundle"]["targets"]
+        .as_array()
+        .expect("bundle.targets debe ser una lista");
+    assert!(targets.iter().any(|target| target == "nsis"));
+    assert!(targets.iter().any(|target| target == "msi"));
+    assert_eq!(
+        config["bundle"]["windows"]["nsis"]["installMode"],
+        "currentUser"
     );
 }
 

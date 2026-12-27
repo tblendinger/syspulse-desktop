@@ -25,14 +25,25 @@
     }
   },
   "bundle": {
-    "active": false,
-    "targets": "all",
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "publisher": "tblendinger",
+    "shortDescription": "Monitor del sistema y diagnóstico de seguridad local",
+    "longDescription": "SysPulse Desktop: monitor en vivo de CPU, memoria, discos y procesos con terminación auditada, más diagnóstico de seguridad local con reportes HTML/JSON y elevación UAC opcional.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    }
   }
 }

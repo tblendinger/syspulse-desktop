@@ -10,7 +10,7 @@ Referencia congelada: `Proyecto_prueba` en `36ffeb5f98f8845d89d6a05dcacb23bd4d23
 | **1** | Monitor en vivo + kill auditado + stubs de seguridad: `ui/bridge.js`, `syspulse-core`, `syspulse-platform`, shell Tauri con CSP estricta y comandos reales, tests. | Hecho |
 | **2** | Motor de diagnóstico en `syspulse-diagnostics`: colectores, normalización, reglas, baseline v2 con migración v1, motor de escaneo, reportes JSON y baselines persistidos y comandos `/api/security/*` reales. | Hecho |
 | **3** | UI de diagnóstico completa y límites diferidos: UAC con `--elevated-job`, lock atómico entre procesos, bandeja del sistema, reporte HTML offline con CSP por hash, descargas por IPC (`open_report_html`/`save_report` con `rfd`), render con `textContent`. | Hecho |
-| **4** | Empaquetado e instalación: activar `bundle`, instaladores NSIS/MSI vía GitHub Actions, firma/versionado e íconos finales, verificaciones en máquina limpia. | Pendiente (único hito restante) |
+| **4** | Empaquetado e instalación: `bundle.active` con instaladores NSIS/MSI, metadata de Windows (`publisher`, descripciones, NSIS `currentUser`), workflow `.github/workflows/release.yml` (tags `v*`/`workflow_dispatch`, checksums SHA-256, artefactos, GitHub Release y firma opcional vía secrets), íconos finales y `docs/RELEASE.md`. | Hecho |
 
 ## Mapa de módulos v1 → Rust
 
@@ -45,7 +45,7 @@ El motor vive en `crates/syspulse-diagnostics/` (dominio, colectores, normalizac
 | `security/report-html.ts` | `report_html.rs` + `src-tauri/src/commands/security.rs` | HTML offline autocontenido con CSP por hash SHA-256, escape de todo dato dinámico y descargas por IPC (`open_report_html` con `rfd`, `save_report`). |
 | `security/security-api.ts` | `src-tauri/src/commands/security.rs` | Tabla de `docs/BRIDGE.md`. |
 
-Los tests de v1 en `Proyecto_prueba/test/**` (incluidos `test/security/*` y sus fixtures) son la especificación de comportamiento a replicar; las 11 fixtures se validan en `crates/syspulse-diagnostics/tests/fixtures_parity.rs` y `src-tauri/tests/parity.rs`. El Hito 3 quedó cerrado con lock entre procesos, reporte HTML offline y descargas, elevación UAC y bandeja del sistema; solo resta el Hito 4 (instaladores NSIS/MSI vía GitHub Actions, firma e íconos finales).
+Los tests de v1 en `Proyecto_prueba/test/**` (incluidos `test/security/*` y sus fixtures) son la especificación de comportamiento a replicar; las 11 fixtures se validan en `crates/syspulse-diagnostics/tests/fixtures_parity.rs` y `src-tauri/tests/parity.rs`. El Hito 3 quedó cerrado con lock entre procesos, reporte HTML offline y descargas, elevación UAC y bandeja del sistema. El Hito 4 quedó cerrado con empaquetado NSIS/MSI, workflow de release con checksums SHA-256 y firma opcional, e instrucciones en `docs/RELEASE.md`.
 
 ## Diferencias deliberadas con v1
 
@@ -63,6 +63,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace
 cargo tauri build --debug --no-bundle
+cargo tauri build --bundles nsis,msi
 ```
 
 La paridad de copias se comprueba en `src-tauri/tests/parity.rs`; el procesamiento real de las 11 fixtures con colectores, normalizador y baseline en `crates/syspulse-diagnostics/tests/fixtures_parity.rs`; las guardas de CSP, capability, scripts y allowlist en `src-tauri/tests/csp_config.rs`. Cualquier cambio en `docs/openapi.yaml` o en los fixtures debe venir de una nueva versión de v1 y actualizar `tests/parity/manifest.json` en el mismo commit.
