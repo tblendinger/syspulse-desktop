@@ -1,6 +1,6 @@
 //! Orquestación de un escaneo de seguridad. Port de `src/security/engine.ts`
-//! de v1: con un `ElevationProvider` inyectado ejecuta la elevación real del
-//! Hito 3; sin proveedor mantiene la degradación explícita del Hito 2.
+//! de v1: con un `ElevationProvider` inyectado ejecuta la elevación real;
+//! sin proveedor mantiene la degradación explícita.
 
 use chrono::{SecondsFormat, Utc};
 use thiserror::Error;
@@ -150,7 +150,7 @@ fn apply_elevation(
     }
 
     let Some(provider) = options.elevation else {
-        let reason = "Elevación UAC disponible en el Hito 3";
+        let reason = "Proveedor de elevación UAC no disponible";
         elevation.used = false;
         elevation.reason = Some(reason.to_string());
         mark_elevation_not_applied(modules, reason, coverage);

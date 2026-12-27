@@ -139,7 +139,7 @@ fn capability_minima_sin_plugins_privilegiados() {
     let cargo = read("src-tauri/Cargo.toml");
     assert!(
         !cargo.contains("tauri-plugin-"),
-        "no se permiten plugins de Tauri en el Hito 1"
+        "no se permiten plugins de Tauri"
     );
     for forbidden in ["tauri-plugin-shell", "tauri-plugin-fs", "tauri-plugin-http"] {
         assert!(!cargo.contains(forbidden));

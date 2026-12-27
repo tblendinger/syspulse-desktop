@@ -770,7 +770,7 @@ fn engine_elevate_en_windows_degrada_con_cobertura_parcial() {
     assert!(!full.report.elevation.used);
     assert_eq!(
         full.report.elevation.reason.as_deref(),
-        Some("Elevación UAC disponible en el Hito 3")
+        Some("Proveedor de elevación UAC no disponible")
     );
     for module in [ModuleId::Processes, ModuleId::Persistence] {
         let entry = full
@@ -780,11 +780,8 @@ fn engine_elevate_en_windows_degrada_con_cobertura_parcial() {
             .find(|entry| entry.module == module)
             .expect("cobertura del módulo presente");
         assert!(
-            entry
-                .details
-                .iter()
-                .any(|detail| detail
-                    == "Elevación no aplicada: Elevación UAC disponible en el Hito 3"),
+            entry.details.iter().any(|detail| detail
+                == "Elevación no aplicada: Proveedor de elevación UAC no disponible"),
             "detalle de elevación ausente en {module:?}: {:?}",
             entry.details
         );
@@ -799,7 +796,7 @@ fn engine_elevate_en_windows_degrada_con_cobertura_parcial() {
     assert!(!quick.report.elevation.used);
     assert_eq!(
         quick.report.elevation.reason.as_deref(),
-        Some("Elevación UAC disponible en el Hito 3")
+        Some("Proveedor de elevación UAC no disponible")
     );
     let processes = quick
         .report
