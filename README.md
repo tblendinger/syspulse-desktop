@@ -67,7 +67,8 @@ cargo tauri build --bundles nsis,msi   # instaladores NSIS y MSI
 
 ## Datos y variables de entorno
 
-Los datos se guardan en `%LOCALAPPDATA%\com.tblendinger.syspulse\`, con reportes y baselines persistidos, auditoría en `logs\audit.log` y trabajos elevados en `elevated\<uuid>\`. Esa carpeta contiene datos de tu equipo; revisá los reportes antes de compartirlos.
+Los datos se guardan en `%LOCALAPPDATA%\com.tblendinger.syspulse\` (el nombre sigue el formato estándar de aplicaciones de Windows/Tauri usando el identificador del proyecto), con reportes y baselines persistidos, auditoría en `logs\audit.log` y trabajos elevados en `elevated\<uuid>\`. Esa carpeta contiene datos de tu equipo; revisá los reportes antes de compartirlos.
+SysPulse funciona **100% en local y no envía telemetría ni datos a ningún servidor**
 
 | Variable | Descripción | Default |
 |---|---|---|
