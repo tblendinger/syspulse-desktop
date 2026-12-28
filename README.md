@@ -20,7 +20,7 @@ Cada instalador incluye su archivo `.sha256` con el hash SHA-256. Verificá el h
 
 | Monitor (modo oscuro) | Diagnóstico (modo claro) |
 |---|---|
-| [docs/images/monitor-dark.png] | [docs/images/diagnostics-light.png] |
+| ![SysPulse Monitor en modo oscuro](docs/images/monitor-dark.png) | ![SysPulse Diagnóstico en modo claro](docs/images/diagnostics-light.png) |
 
 ## Funcionalidades
 
