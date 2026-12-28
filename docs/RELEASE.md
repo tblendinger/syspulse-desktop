@@ -1,6 +1,6 @@
 # Publicación de releases
 
-Los instaladores de Windows se generan con Tauri: **NSIS** (`.exe`) y **MSI** (`.msi`), definidos en `src-tauri/tauri.conf.json` (`bundle.targets`). La versión de `Cargo.toml` (`workspace.package.version`) y la de `src-tauri/tauri.conf.json` deben coincidir; actualmente ambas son `0.1.0`.
+Los instaladores de Windows se generan con Tauri: **NSIS** (`.exe`) y **MSI** (`.msi`), definidos en `src-tauri/tauri.conf.json` (`bundle.targets`). La versión de `Cargo.toml` (`workspace.package.version`) y la de `src-tauri/tauri.conf.json` deben coincidir; actualmente ambas son `0.1.1`.
 
 ## Requisitos locales (Windows)
 
@@ -36,8 +36,8 @@ Get-ChildItem target\release\bundle -Recurse -Include *.exe,*.msi |
   }
 
 # Verificación
-Get-Content .\SysPulse_0.1.0_x64-setup.exe.sha256
-(Get-FileHash .\SysPulse_0.1.0_x64-setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+Get-Content .\SysPulse_0.1.1_x64-setup.exe.sha256
+(Get-FileHash .\SysPulse_0.1.1_x64-setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
 ```
 
 Ambos valores deben coincidir (el formato del `.sha256` es `hash  nombre`).
@@ -46,12 +46,12 @@ Ambos valores deben coincidir (el formato del `.sha256` es `hash  nombre`).
 
 Disparadores:
 
-- **Tag `v*`** (por ejemplo `v0.1.0`): ejecuta `fmt`, `clippy`, tests, `cargo tauri build --bundles nsis,msi`, genera `.sha256` por instalador, sube los artefactos y publica un GitHub Release con todos los archivos (`contents: write`).
+- **Tag `v*`** (por ejemplo `v0.1.1`): ejecuta `fmt`, `clippy`, tests, `cargo tauri build --bundles nsis,msi`, genera `.sha256` por instalador, sube los artefactos y publica un GitHub Release con todos los archivos (`contents: write`).
 - **`workflow_dispatch`** manual: misma compilación y artefactos, sin crear Release.
 
 ```powershell
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.1.1
+git push origin v0.1.1
 ```
 
 Los archivos quedan en el artefacto `syspulse-windows-installers` y, en tags, adjuntos al Release.
@@ -61,8 +61,8 @@ Los archivos quedan en el artefacto `syspulse-windows-installers` y, en tags, ad
 Descargar el instalador y su `.sha256` y comparar:
 
 ```powershell
-(Get-FileHash .\SysPulse_0.1.0_x64-setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-Get-Content .\SysPulse_0.1.0_x64-setup.exe.sha256
+(Get-FileHash .\SysPulse_0.1.1_x64-setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+Get-Content .\SysPulse_0.1.1_x64-setup.exe.sha256
 ```
 
 ## Firma de código y SmartScreen
