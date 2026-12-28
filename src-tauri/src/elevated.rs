@@ -206,9 +206,50 @@ fn validate_path_syntax(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn expected_data_dir() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|value| !value.is_empty()) {
+        return PathBuf::from(local).join("com.tblendinger.syspulse");
+    }
+    std::env::temp_dir().join("syspulse-desktop")
+}
+
+fn paths_match_platform(left: &Path, right: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        let mut left_components = left.components();
+        let mut right_components = right.components();
+        loop {
+            match (left_components.next(), right_components.next()) {
+                (None, None) => return true,
+                (Some(left_component), Some(right_component)) => {
+                    let left_text = left_component.as_os_str().to_string_lossy();
+                    let right_text = right_component.as_os_str().to_string_lossy();
+                    if left_text.to_lowercase() != right_text.to_lowercase() {
+                        return false;
+                    }
+                }
+                _ => return false,
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        left == right
+    }
+}
+
 fn validate_cli_paths(
     job_path: &Path,
     out_path: &Path,
+) -> Result<(PathBuf, PathBuf, String), String> {
+    validate_cli_paths_with_root(job_path, out_path, &expected_data_dir())
+}
+
+fn validate_cli_paths_with_root(
+    job_path: &Path,
+    out_path: &Path,
+    expected_data_dir: &Path,
 ) -> Result<(PathBuf, PathBuf, String), String> {
     validate_path_syntax(job_path).map_err(|error| format!("Ruta de job inválida: {error}"))?;
     validate_path_syntax(out_path).map_err(|error| format!("Ruta de salida inválida: {error}"))?;
@@ -255,6 +296,12 @@ fn validate_cli_paths(
         .ok_or_else(|| "El directorio elevated/ no tiene data_dir".to_string())?;
     if data_dir.as_os_str().is_empty() {
         return Err("El directorio de datos está vacío".to_string());
+    }
+    if !paths_match_platform(data_dir, expected_data_dir) {
+        return Err(format!(
+            "El directorio de datos {} no coincide con el esperado",
+            data_dir.display()
+        ));
     }
 
     ensure_safe_directory(data_dir)?;
@@ -526,12 +573,19 @@ fn finish_cli_result(out_path: &Path, result: ElevatedJobResult) -> Result<(), S
 /// atómicamente. El `main` traduce `Ok` a código 0 y `Err` a código 1.
 pub fn run_elevated_job_cli(job_path: &Path, out_path: &Path) -> Result<(), String> {
     let (job_path, out_path, scan_id) = validate_cli_paths(job_path, out_path)?;
+    run_elevated_job_cli_validated(&job_path, &out_path, &scan_id)
+}
 
-    let job_bytes = match read_file_verified(&job_path, MAX_JOB_BYTES) {
+fn run_elevated_job_cli_validated(
+    job_path: &Path,
+    out_path: &Path,
+    scan_id: &str,
+) -> Result<(), String> {
+    let job_bytes = match read_file_verified(job_path, MAX_JOB_BYTES) {
         Ok(bytes) => bytes,
         Err(error) => {
             let message = format!("No se pudo leer job.json de forma segura: {error}");
-            return finish_cli_result(&out_path, failure_result(&scan_id, message.clone()))
+            return finish_cli_result(out_path, failure_result(scan_id, message.clone()))
                 .and(Err(message));
         }
     };
@@ -542,7 +596,7 @@ pub fn run_elevated_job_cli(job_path: &Path, out_path: &Path) -> Result<(), Stri
     {
         Ok(job) => job,
         Err(error) => {
-            return finish_cli_result(&out_path, failure_result(&scan_id, error.clone()))
+            return finish_cli_result(out_path, failure_result(scan_id, error.clone()))
                 .and(Err(error));
         }
     };
@@ -550,14 +604,25 @@ pub fn run_elevated_job_cli(job_path: &Path, out_path: &Path) -> Result<(), Stri
     if job.scan_id != scan_id {
         let message =
             "Job inválido: el scanId no coincide con el directorio del trabajo".to_string();
-        return finish_cli_result(&out_path, failure_result(&scan_id, message.clone()))
+        return finish_cli_result(out_path, failure_result(scan_id, message.clone()))
             .and(Err(message));
     }
 
     let runner = SystemCommandRunner::new();
     let host = get_host_info();
     let result = ejecutar_elevated_job_headless(&job, &runner, &host, None);
-    finish_cli_result(&out_path, result)
+    finish_cli_result(out_path, result)
+}
+
+#[cfg(test)]
+fn run_elevated_job_cli_with_root(
+    job_path: &Path,
+    out_path: &Path,
+    expected_data_dir: &Path,
+) -> Result<(), String> {
+    let (job_path, out_path, scan_id) =
+        validate_cli_paths_with_root(job_path, out_path, expected_data_dir)?;
+    run_elevated_job_cli_validated(&job_path, &out_path, &scan_id)
 }
 
 /// Proveedor de elevación para el motor de diagnóstico: escribe el job, lanza
@@ -858,22 +923,24 @@ mod tests {
     #[test]
     fn valida_rutas_estrictamente_bajo_elevated_uuid() {
         let (tmp, job, out, scan_id) = make_tree();
+        let expected = tmp.path();
         let (valid_job, valid_out, valid_id) =
-            validate_cli_paths(&job, &out).expect("rutas válidas");
+            validate_cli_paths_with_root(&job, &out, expected).expect("rutas válidas");
         assert_eq!(valid_job, job);
         assert_eq!(valid_out, out);
         assert_eq!(valid_id, scan_id);
 
         let outside_job = tmp.path().join(JOB_FILE_NAME);
         let outside_out = tmp.path().join(OUT_FILE_NAME);
-        assert!(validate_cli_paths(&outside_job, &outside_out).is_err());
+        assert!(validate_cli_paths_with_root(&outside_job, &outside_out, expected).is_err());
 
         let bad_id_dir = tmp.path().join(ELEVATED_DIR_NAME).join("no-es-uuid");
         fs::create_dir_all(&bad_id_dir).unwrap();
         assert!(
-            validate_cli_paths(
+            validate_cli_paths_with_root(
                 &bad_id_dir.join(JOB_FILE_NAME),
-                &bad_id_dir.join(OUT_FILE_NAME)
+                &bad_id_dir.join(OUT_FILE_NAME),
+                expected,
             )
             .is_err()
         );
@@ -885,16 +952,27 @@ mod tests {
             .join("..")
             .join(&scan_id)
             .join(JOB_FILE_NAME);
-        assert!(validate_cli_paths(&traversal_job, &out).is_err());
+        assert!(validate_cli_paths_with_root(&traversal_job, &out, expected).is_err());
 
         let other_dir = tmp.path().join(ELEVATED_DIR_NAME).join(SCAN_ID);
         fs::create_dir_all(&other_dir).unwrap();
-        assert!(validate_cli_paths(&other_dir.join(JOB_FILE_NAME), &out).is_err());
+        assert!(
+            validate_cli_paths_with_root(&other_dir.join(JOB_FILE_NAME), &out, expected).is_err()
+        );
 
         let wrong_name = job.parent().unwrap().join("otro.json");
-        assert!(validate_cli_paths(&wrong_name, &out).is_err());
-        assert!(validate_cli_paths(&job, &job.parent().unwrap().join("salida.txt")).is_err());
-        assert!(validate_cli_paths(Path::new("job.json"), Path::new("out.json")).is_err());
+        assert!(validate_cli_paths_with_root(&wrong_name, &out, expected).is_err());
+        assert!(
+            validate_cli_paths_with_root(&job, &job.parent().unwrap().join("salida.txt"), expected)
+                .is_err()
+        );
+        assert!(
+            validate_cli_paths_with_root(Path::new("job.json"), Path::new("out.json"), expected)
+                .is_err()
+        );
+
+        let unexpected_root = tempdir().expect("otro tempdir");
+        assert!(validate_cli_paths_with_root(&job, &out, unexpected_root.path()).is_err());
     }
 
     #[test]
@@ -942,10 +1020,11 @@ mod tests {
 
     #[test]
     fn cli_escribe_salida_de_error_atomica_sin_ejecutar_colectores() {
-        let (_tmp, job, out, scan_id) = make_tree();
+        let (tmp, job, out, scan_id) = make_tree();
         write_file_atomic_verified(&job, b"{esto no es json").unwrap();
 
-        let error = run_elevated_job_cli(&job, &out).expect_err("debe fallar el job inválido");
+        let error = run_elevated_job_cli_with_root(&job, &out, tmp.path())
+            .expect_err("debe fallar el job inválido");
         assert!(error.starts_with("Job inválido:"), "{error}");
 
         let bytes = read_file_verified(&out, 1024 * 1024).expect("out.json");
@@ -966,11 +1045,12 @@ mod tests {
 
     #[test]
     fn cli_rechaza_job_con_modulo_no_permitido() {
-        let (_tmp, job, out, scan_id) = make_tree();
+        let (tmp, job, out, scan_id) = make_tree();
         let job_json = format!(r#"{{"version":1,"scanId":"{scan_id}","modules":["network"]}}"#);
         write_file_atomic_verified(&job, job_json.as_bytes()).unwrap();
 
-        let error = run_elevated_job_cli(&job, &out).expect_err("módulo no permitido");
+        let error = run_elevated_job_cli_with_root(&job, &out, tmp.path())
+            .expect_err("módulo no permitido");
         assert!(error.contains("network"), "{error}");
         let bytes = read_file_verified(&out, 1024 * 1024).expect("out.json");
         let result: ElevatedJobResult = serde_json::from_slice(&bytes).expect("json");

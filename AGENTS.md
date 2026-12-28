@@ -85,7 +85,7 @@ Estado: Hitos 0–4 completados. Empaquetado NSIS/MSI activo, workflow de releas
 
 ## Definición de terminado
 
-1. `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo test --workspace` y `cargo tauri build --debug --no-bundle` en verde; para release, `cargo tauri build --bundles nsis,msi` (o solo `nsis` si no hay VBSCRIPT).
+1. `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo test --workspace` y `cargo tauri build --debug --no-bundle` sin errores; para release, `cargo tauri build --bundles nsis,msi` (o solo `nsis` si no hay VBSCRIPT).
 2. Si se tocó la UI o la CSP, verificación manual con `cargo tauri dev` (Monitor actualiza, Diagnóstico usa el motor real con checkboxes de UAC habilitados, reportes HTML/JSON exportables y descargables por IPC, bandeja del sistema operativa, sin violaciones de CSP en consola ni pedidos `fetch`).
 3. `git -C ..\Proyecto_prueba status --porcelain` vacío y HEAD `36ffeb5`.
 4. Actualizar `docs/BRIDGE.md` / `docs/PORTING.md` si cambia el contrato o el mapeo de módulos.

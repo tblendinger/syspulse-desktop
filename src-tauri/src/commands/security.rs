@@ -281,6 +281,30 @@ fn open_with_shell(path: &Path) -> Result<(), String> {
     }
 }
 
+fn cleanup_orphan_html_previews(reports: &ReportStore, data_dir: &Path) {
+    let preview_dir = data_dir.join("html-preview");
+    let Ok(entries) = fs::read_dir(&preview_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let file_name = entry.file_name();
+        let Some(name) = file_name.to_str() else {
+            continue;
+        };
+        let Some(report_id) = name.strip_suffix(".html") else {
+            continue;
+        };
+        if !is_valid_report_id(report_id) {
+            continue;
+        }
+        if let Err(error) = reports.read(report_id)
+            && is_report_not_found(&error)
+        {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
 fn open_report_html_response(reports: &ReportStore, data_dir: &Path, id: &str) -> BridgeResponse {
     let report = match load_report_for_export(reports, id) {
         Ok(report) => report,
@@ -292,6 +316,7 @@ fn open_report_html_response(reports: &ReportStore, data_dir: &Path, id: &str) -
         tracing::error!(error = %error, "No se pudo escribir la vista previa HTML");
         return BridgeResponse::internal_error();
     }
+    cleanup_orphan_html_previews(reports, data_dir);
 
     #[cfg(windows)]
     {
@@ -309,7 +334,12 @@ fn open_report_html_response(reports: &ReportStore, data_dir: &Path, id: &str) -
     }
 }
 
-fn save_report_response(reports: &ReportStore, id: &str, format: &str) -> BridgeResponse {
+fn save_report_response(
+    reports: &ReportStore,
+    id: &str,
+    format: &str,
+    parent: Option<&tauri::WebviewWindow>,
+) -> BridgeResponse {
     if !is_valid_report_id(id) {
         return BridgeResponse::error(400, INVALID_REPORT_ID);
     }
@@ -331,12 +361,17 @@ fn save_report_response(reports: &ReportStore, id: &str, format: &str) -> Bridge
         SaveReportFormat::Html => ("Informe HTML", "html", format!("syspulse-{id}.html")),
         SaveReportFormat::Json => ("JSON", "json", format!("syspulse-{id}.json")),
     };
-    let Some(path) = rfd::FileDialog::new()
+    let mut dialog = rfd::FileDialog::new()
         .set_title("Guardar reporte SysPulse")
         .set_file_name(&default_name)
-        .add_filter(filter_name, &[extension])
-        .save_file()
-    else {
+        .add_filter(filter_name, &[extension]);
+    #[cfg(windows)]
+    if let Some(parent) = parent {
+        dialog = dialog.set_parent(parent);
+    }
+    #[cfg(not(windows))]
+    let _ = parent;
+    let Some(path) = dialog.save_file() else {
         return BridgeResponse::json(
             200,
             json!({ "ok": true, "saved": false, "cancelled": true }),
@@ -389,15 +424,25 @@ fn start_result_response(result: Result<StartJobResult, ScanManagerError>) -> Br
                 "baseline": name,
             }),
         ),
-        Err(ScanManagerError::Locked { holder }) => BridgeResponse::json(
-            409,
-            json!({
-                "ok": false,
-                "error": LOCKED_ERROR,
-                "code": "locked",
-                "holder": holder,
-            }),
-        ),
+        Err(ScanManagerError::Locked { holder }) => {
+            let holder = holder.map(|holder| {
+                json!({
+                    "pid": holder.pid,
+                    "owner": holder.owner,
+                    "mode": holder.mode,
+                    "startedAt": holder.started_at,
+                })
+            });
+            BridgeResponse::json(
+                409,
+                json!({
+                    "ok": false,
+                    "error": LOCKED_ERROR,
+                    "code": "locked",
+                    "holder": holder,
+                }),
+            )
+        }
         Err(error) => {
             tracing::error!(error = %error, "No se pudo iniciar el trabajo de seguridad");
             BridgeResponse::internal_error()
@@ -585,12 +630,16 @@ pub async fn open_report_html(
 
 #[tauri::command]
 pub async fn save_report(
+    window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     id: String,
     format: String,
 ) -> Result<BridgeResponse, String> {
     let reports = Arc::clone(&state.reports);
-    Ok(blocking_response(move || save_report_response(&reports, &id, &format)).await)
+    Ok(
+        blocking_response(move || save_report_response(&reports, &id, &format, Some(&window)))
+            .await,
+    )
 }
 
 #[tauri::command]
@@ -688,7 +737,13 @@ mod tests {
         assert!(!response.ok);
         assert_eq!(response.body["code"], json!("locked"));
         assert_eq!(response.body["holder"]["pid"], json!(4242));
-        assert_eq!(response.body["holder"]["token"], json!("token-ajeno"));
+        assert_eq!(response.body["holder"]["owner"], json!("otro@host"));
+        assert_eq!(response.body["holder"]["mode"], json!("scan"));
+        assert_eq!(
+            response.body["holder"]["startedAt"],
+            json!("2026-12-27T00:00:00.000Z")
+        );
+        assert!(response.body["holder"].get("token").is_none());
     }
 
     #[test]
@@ -866,18 +921,22 @@ mod tests {
         assert_eq!(missing_open.body["error"], json!(REPORT_NOT_FOUND));
         assert!(!dir.path().join("html-preview").exists());
 
-        let bad_save_id = save_report_response(&reports, "nope", "html");
+        let bad_save_id = save_report_response(&reports, "nope", "html", None);
         assert_eq!(bad_save_id.status, 400);
         assert_eq!(bad_save_id.body["error"], json!(INVALID_REPORT_ID));
 
         for invalid in ["", "pdf", "HTML", "html5"] {
-            let bad_format = save_report_response(&reports, REPORT_ID, invalid);
+            let bad_format = save_report_response(&reports, REPORT_ID, invalid, None);
             assert_eq!(bad_format.status, 400);
             assert_eq!(bad_format.body["error"], json!(INVALID_FORMAT));
         }
 
-        let missing_save =
-            save_report_response(&reports, "00000000-0000-0000-0000-000000000000", "json");
+        let missing_save = save_report_response(
+            &reports,
+            "00000000-0000-0000-0000-000000000000",
+            "json",
+            None,
+        );
         assert_eq!(missing_save.status, 404);
         assert_eq!(missing_save.body["error"], json!(REPORT_NOT_FOUND));
 
@@ -891,6 +950,28 @@ mod tests {
             save_report_content(&sample_report(REPORT_ID), SaveReportFormat::Json).unwrap();
         let parsed: Value = serde_json::from_str(&json_text).unwrap();
         assert_eq!(parsed["scanId"], json!(REPORT_ID));
+    }
+
+    #[test]
+    fn limpia_vistas_previas_huerfanas_sin_tocar_reportes_vivos() {
+        let dir = tempdir().unwrap();
+        let reports = ReportStore::new(dir.path().join("reports"), noop_warn());
+        reports.save(&sample_report(REPORT_ID)).unwrap();
+
+        let preview_dir = dir.path().join("html-preview");
+        std::fs::create_dir_all(&preview_dir).unwrap();
+        let live = preview_dir.join(format!("{REPORT_ID}.html"));
+        let orphan_id = "00000000-0000-0000-0000-000000000000";
+        let orphan = preview_dir.join(format!("{orphan_id}.html"));
+        let other = preview_dir.join("nota.html");
+        std::fs::write(&live, b"vivo").unwrap();
+        std::fs::write(&orphan, b"huerfano").unwrap();
+        std::fs::write(&other, b"otro").unwrap();
+
+        cleanup_orphan_html_previews(&reports, dir.path());
+        assert!(live.exists());
+        assert!(!orphan.exists());
+        assert!(other.exists());
     }
 
     #[test]

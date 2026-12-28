@@ -15,15 +15,13 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  WIN_CERT_PFX_BASE64: ${{ secrets.WIN_CERT_PFX_BASE64 }}
-  WIN_CERT_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
 
 jobs:
   windows-release:
     name: fmt + clippy + test + instaladores (Windows)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Toolchain Rust (MSVC, según rust-toolchain.toml)
         run: |
@@ -32,7 +30,7 @@ jobs:
           cargo --version
 
       - name: Cache de Cargo
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -56,9 +54,15 @@ jobs:
         run: cargo install tauri-cli --version "^2" --locked
 
       - name: Importar certificado de firma opcional
-        if: ${{ env.WIN_CERT_PFX_BASE64 != '' }}
         shell: pwsh
+        env:
+          WIN_CERT_PFX_BASE64: ${{ secrets.WIN_CERT_PFX_BASE64 }}
+          WIN_CERT_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
         run: |
+          if ([string]::IsNullOrWhiteSpace($env:WIN_CERT_PFX_BASE64)) {
+            Write-Host 'Sin certificado de firma configurado; se omite la importación.'
+            exit 0
+          }
           $pfx = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WIN_CERT_PFX_BASE64))
           $pwd = ConvertTo-SecureString $env:WIN_CERT_PASSWORD -AsPlainText -Force
