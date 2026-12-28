@@ -16,6 +16,12 @@ Los instaladores se publican en la página de [Releases](https://github.com/tble
 
 Cada instalador incluye su archivo `.sha256` con el hash SHA-256. Verificá el hash antes de ejecutar el archivo; sin firma de código, SmartScreen puede mostrar un aviso de editor desconocido. Instrucciones de verificación, build local y firma opcional en [`docs/RELEASE.md`](docs/RELEASE.md).
 
+## Capturas
+
+| Monitor (modo oscuro) | Diagnóstico (modo claro) |
+|---|---|
+| [docs/images/monitor-dark.png] | [docs/images/diagnostics-light.png] |
+
 ## Funcionalidades
 
 - **Monitor en vivo**: CPU, memoria, discos y top 10 de procesos, con caché TTL, single-flight y degradación parcial.
