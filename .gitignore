@@ -8,3 +8,4 @@ scans/
 reports/
 *.log
 .env
+.opencode/
