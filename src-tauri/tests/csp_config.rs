@@ -158,6 +158,9 @@ fn capability_minima_sin_plugins_privilegiados() {
 #[test]
 fn index_carga_el_puente_antes_de_los_modulos_y_sin_inline() {
     let html = read("ui/index.html");
+    let theme_position = html
+        .find(r#"<script src="/theme.js"></script>"#)
+        .expect("index.html debe cargar /theme.js como script clásico");
     let bridge_position = html
         .find(r#"<script src="/bridge.js"></script>"#)
         .expect("index.html debe cargar /bridge.js como script clásico");
@@ -167,13 +170,17 @@ fn index_carga_el_puente_antes_de_los_modulos_y_sin_inline() {
     let tabs_position = html.find(r#"<script src="/tabs.js""#).unwrap();
     let diagnostics_position = html.find(r#"<script src="/diagnostics.js""#).unwrap();
     assert!(
+        theme_position < app_position,
+        "theme.js debe aplicarse antes de montar la interfaz"
+    );
+    assert!(
         bridge_position < app_position,
         "bridge.js debe ejecutarse antes de que api-client.js resuelva el transporte"
     );
     assert!(app_position < tabs_position && tabs_position < diagnostics_position);
 
     let script_tags = html.matches("<script").count();
-    assert_eq!(script_tags, 4, "solo bridge.js + los tres módulos");
+    assert_eq!(script_tags, 5, "theme.js + bridge.js + los tres módulos");
     for chunk in html.split("<script").skip(1) {
         let tag = chunk.split('>').next().unwrap_or_default();
         assert!(

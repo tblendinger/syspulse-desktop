@@ -90,7 +90,7 @@
   font-size: 13px;
   line-height: 1.4;
   color: var(--text);
-  background: #0e1115;
+  background: var(--surface);
   border: 1px solid var(--panel-border);
   border-radius: 6px;
   padding: 7px 10px;
@@ -149,7 +149,7 @@
 }
 
 .primary-btn {
-  color: #06130d;
+  color: var(--on-accent);
   background: var(--accent);
   border: 1px solid var(--accent);
   font-size: 13px;
@@ -161,14 +161,14 @@
 }
 
 .primary-btn:hover:not(:disabled) {
-  background: #74d8b0;
-  border-color: #74d8b0;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .secondary-btn,
 .link-btn {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--btn-bg);
   border: 1px solid var(--panel-border);
 }
 
@@ -243,7 +243,7 @@
   padding: 9px 12px;
   border: 1px solid var(--panel-border);
   border-radius: 8px;
-  background: #0e1115;
+  background: var(--surface);
 }
 
 .counter strong {
@@ -265,43 +265,43 @@
 }
 
 .counter.sev-critica {
-  border-color: rgba(224, 104, 104, 0.42);
-  background: rgba(224, 104, 104, 0.08);
+  border-color: var(--sev-critica-border);
+  background: var(--sev-critica-bg);
 }
 
-.counter.sev-critica strong { color: #f39898; }
+.counter.sev-critica strong { color: var(--sev-critica); }
 
 .counter.sev-alta {
-  border-color: rgba(234, 160, 104, 0.4);
-  background: rgba(234, 160, 104, 0.07);
+  border-color: var(--sev-alta-border);
+  background: var(--sev-alta-bg);
 }
 
-.counter.sev-alta strong { color: #eab07a; }
+.counter.sev-alta strong { color: var(--sev-alta); }
 
 .counter.sev-media {
-  border-color: rgba(224, 169, 74, 0.4);
-  background: rgba(224, 169, 74, 0.07);
+  border-color: var(--sev-media-border);
+  background: var(--sev-media-bg);
 }
 
-.counter.sev-media strong { color: #e3b55f; }
+.counter.sev-media strong { color: var(--sev-media); }
 
 .counter.sev-baja {
-  border-color: rgba(156, 201, 148, 0.36);
-  background: rgba(156, 201, 148, 0.06);
+  border-color: var(--sev-baja-border);
+  background: var(--sev-baja-bg);
 }
 
-.counter.sev-baja strong { color: #9cc994; }
+.counter.sev-baja strong { color: var(--sev-baja); }
 
 .counter.sev-info {
-  border-color: rgba(157, 183, 214, 0.36);
-  background: rgba(157, 183, 214, 0.06);
+  border-color: var(--sev-info-border);
+  background: var(--sev-info-bg);
 }
 
-.counter.sev-info strong { color: #9db7d6; }
+.counter.sev-info strong { color: var(--sev-info); }
 
 .counter.total {
-  border-color: rgba(90, 201, 155, 0.4);
-  background: rgba(90, 201, 155, 0.07);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
 }
 
 .counter.total strong { color: var(--accent); }
@@ -315,7 +315,7 @@
   border: 1px solid var(--panel-border);
   border-radius: 6px;
   padding: 8px 10px;
-  background: #0e1115;
+  background: var(--surface);
 }
 
 .cov-head {
@@ -351,21 +351,21 @@
 }
 
 .chip.complete {
-  color: var(--accent);
-  border-color: rgba(90, 201, 155, 0.42);
-  background: rgba(90, 201, 155, 0.09);
+  color: var(--ok);
+  border-color: var(--ok-border);
+  background: var(--ok-soft);
 }
 
 .chip.partial {
   color: var(--warn);
-  border-color: rgba(224, 169, 74, 0.42);
-  background: rgba(224, 169, 74, 0.09);
+  border-color: var(--warn-border);
+  background: var(--warn-soft);
 }
 
 .chip.unavailable {
   color: var(--danger);
-  border-color: rgba(224, 104, 104, 0.42);
-  background: rgba(224, 104, 104, 0.09);
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
 }
 
 .diag-filters {
@@ -375,8 +375,8 @@
 }
 
 .diag-findings {
-  background: #171b21;
-  border-color: #333b45;
+  background: var(--panel-elevated);
+  border-color: var(--border-strong);
   padding: 18px;
 }
 
@@ -398,32 +398,32 @@
   border: 1px solid var(--panel-border);
   border-radius: 8px;
   padding: 14px 16px;
-  background: #0e1115;
+  background: var(--surface);
 }
 
 .diag-finding.sev-critica {
-  border-color: rgba(224, 104, 104, 0.36);
-  background: rgba(224, 104, 104, 0.055);
+  border-color: var(--sev-critica-border);
+  background: var(--sev-critica-bg);
 }
 
 .diag-finding.sev-alta {
-  border-color: rgba(234, 160, 104, 0.34);
-  background: rgba(234, 160, 104, 0.05);
+  border-color: var(--sev-alta-border);
+  background: var(--sev-alta-bg);
 }
 
 .diag-finding.sev-media {
-  border-color: rgba(224, 169, 74, 0.34);
-  background: rgba(224, 169, 74, 0.05);
+  border-color: var(--sev-media-border);
+  background: var(--sev-media-bg);
 }
 
 .diag-finding.sev-baja {
-  border-color: rgba(156, 201, 148, 0.3);
-  background: rgba(156, 201, 148, 0.045);
+  border-color: var(--sev-baja-border);
+  background: var(--sev-baja-bg);
 }
 
 .diag-finding.sev-info {
-  border-color: rgba(157, 183, 214, 0.3);
-  background: rgba(157, 183, 214, 0.045);
+  border-color: var(--sev-info-border);
+  background: var(--sev-info-bg);
 }
 
 .diag-finding h3 {
@@ -443,7 +443,7 @@
 .diag-finding pre {
   margin: 8px 0 0;
   padding: 10px;
-  background: #090b0e;
+  background: var(--code-bg);
   border: 1px solid var(--panel-border);
   border-radius: 6px;
   overflow: auto;
@@ -474,33 +474,33 @@
 }
 
 .sev-label.critica {
-  color: #f39898;
-  border-color: rgba(224, 104, 104, 0.42);
-  background: rgba(224, 104, 104, 0.1);
+  color: var(--sev-critica);
+  border-color: var(--sev-critica-border);
+  background: var(--sev-critica-bg);
 }
 
 .sev-label.alta {
-  color: #eab07a;
-  border-color: rgba(234, 160, 104, 0.4);
-  background: rgba(234, 160, 104, 0.1);
+  color: var(--sev-alta);
+  border-color: var(--sev-alta-border);
+  background: var(--sev-alta-bg);
 }
 
 .sev-label.media {
-  color: #e3b55f;
-  border-color: rgba(224, 169, 74, 0.4);
-  background: rgba(224, 169, 74, 0.1);
+  color: var(--sev-media);
+  border-color: var(--sev-media-border);
+  background: var(--sev-media-bg);
 }
 
 .sev-label.baja {
-  color: #9cc994;
-  border-color: rgba(156, 201, 148, 0.36);
-  background: rgba(156, 201, 148, 0.09);
+  color: var(--sev-baja);
+  border-color: var(--sev-baja-border);
+  background: var(--sev-baja-bg);
 }
 
 .sev-label.info {
-  color: #9db7d6;
-  border-color: rgba(157, 183, 214, 0.36);
-  background: rgba(157, 183, 214, 0.09);
+  color: var(--sev-info);
+  border-color: var(--sev-info-border);
+  background: var(--sev-info-bg);
 }
 
 .diff-block {
@@ -508,7 +508,7 @@
   border-radius: 8px;
   padding: 10px 12px;
   margin-top: 8px;
-  background: #0e1115;
+  background: var(--surface);
 }
 
 .diff-block h3 {
@@ -541,13 +541,13 @@
   padding: 8px 10px;
   border: 1px solid var(--panel-border);
   border-radius: 8px;
-  background: #0e1115;
+  background: var(--surface);
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .history-row.active {
-  border-color: rgba(90, 201, 155, 0.45);
-  background: rgba(90, 201, 155, 0.07);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
 }
 
 .history-open {

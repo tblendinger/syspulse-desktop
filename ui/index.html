@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>SysPulse</title>
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/diagnostics.css" />
 </head>
@@ -14,10 +15,13 @@
       <h1>SysPulse</h1>
       <span class="sub">monitor local</span>
     </div>
-    <div class="status">
-      <span id="status-dot" class="dot"></span>
-      <span id="status-text">conectando…</span>
-      <span id="updated-at" class="muted"></span>
+    <div class="topbar-actions">
+      <div class="status">
+        <span id="status-dot" class="dot"></span>
+        <span id="status-text">conectando…</span>
+        <span id="updated-at" class="muted"></span>
+      </div>
+      <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Cambiar a tema claro">Claro</button>
     </div>
   </header>
 
