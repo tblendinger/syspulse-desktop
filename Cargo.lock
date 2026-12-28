@@ -3235,7 +3235,7 @@ dependencies = [
 
 [[package]]
 name = "syspulse-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chrono",
  "serde",
@@ -3248,7 +3248,7 @@ dependencies = [
 
 [[package]]
 name = "syspulse-desktop"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chrono",
  "rfd",
@@ -3269,7 +3269,7 @@ dependencies = [
 
 [[package]]
 name = "syspulse-diagnostics"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chrono",
  "serde",
@@ -3283,7 +3283,7 @@ dependencies = [
 
 [[package]]
 name = "syspulse-platform"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chrono",
  "serde_json",

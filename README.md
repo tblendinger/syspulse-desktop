@@ -5,7 +5,7 @@ Aplicación de escritorio para Windows que monitorea en vivo CPU, memoria, disco
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6?logo=windows&logoColor=white)
 ![Tauri](https://img.shields.io/badge/Tauri-v2-24C8D8?logo=tauri&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-1.100-000000?logo=rust&logoColor=white)
-![Versión](https://img.shields.io/badge/versi%C3%B3n-0.1.1-blue)
+![Versión](https://img.shields.io/badge/versi%C3%B3n-0.1.2-blue)
 
 ## Instalación
 
