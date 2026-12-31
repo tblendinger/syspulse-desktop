@@ -28,7 +28,7 @@ syspulse-core = { path = "crates/syspulse-core" }
 syspulse-diagnostics = { path = "crates/syspulse-diagnostics" }
 syspulse-platform = { path = "crates/syspulse-platform" }
 tempfile = "3.27.0"
-sha1 = "0.10.6"
+sha1 = "0.11.0"
 sha2 = "0.10.9"
 
 [profile.release]
