@@ -105,7 +105,7 @@ jobs:
           Get-ChildItem $out | Select-Object Name, Length
 
       - name: Subir artefactos
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: syspulse-windows-installers
           path: release-artifacts/*
